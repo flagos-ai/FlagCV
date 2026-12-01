@@ -53,7 +53,6 @@ def test_forward_target_profile_and_summarize_cases(tmp_path, monkeypatch, corre
     monkeypatch.setattr(check_merge.shutil, "copy", lambda *args: None)
     monkeypatch.setattr(check_merge, "read_cpp", lambda path: (
         {}, {"key": {"native_status": "unavailable"}}, range(3)))
-    monkeypatch.setattr(check_merge, "cpp_event_report", lambda path: {"add": {"result": "passed"}})
     monkeypatch.setattr(sys, "argv", ["check_merge.py", "--profile", "hygon", "--output", str(output),
                                     "--opencv-dir", str(tmp_path), "--base-data", str(base),
                                     "--target-profile", str(target)])
@@ -66,8 +65,6 @@ def test_forward_target_profile_and_summarize_cases(tmp_path, monkeypatch, corre
         assert acceptance["status"] == "failed"
         return
     assert acceptance["status"] == "passed"
-    assert acceptance["formal_metric"] == "cpp_event"
-    assert json.loads((output / acceptance["formal_report"]).read_text()) == {"add": {"result": "passed"}}
     assert acceptance["cpp_native_statuses"] == {"unavailable": 1}
     assert acceptance["python_comparisons"] == {
         "cases": 92,

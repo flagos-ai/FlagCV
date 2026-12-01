@@ -30,8 +30,6 @@ For implementation details, see the [Architecture](docs/architecture.md) and [Op
 ## Testing and Benchmarking
 
 Run relevant correctness tests before submitting changes. For performance-related contributions, include benchmark results measured on the same device under consistent conditions.
-Report formal speedups using C++ device Events on the explicit Handle path.
-Include the tested case count and the number of cases with a comparable native result.
 
 Refer to the following guides:
 

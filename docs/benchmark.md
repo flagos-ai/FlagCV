@@ -1,9 +1,5 @@
 # Performance Benchmarking
 
-FlagCV's formal performance metric is the device Event latency of the public
-C++ API with an explicit Handle. Optest consumes these C++ Event results.
-API latency and Python benchmark results are available for diagnosis.
-
 ## Python Benchmarks
 
 Set up the SDK, FlagTree and visible device using the
@@ -46,7 +42,6 @@ from the Testing Guide.
 ```bash
 BIN="$BUILD_DIR/backends/$BACKEND/validation/flagcv_benchmark_$BACKEND"
 "$BIN" 0 /tmp/flagcv-cpp.csv
-"$BIN" 0 /tmp/flagcv-add.csv --op add
 "$BIN" 0 /tmp/flagcv-cpp-diag.csv 21 --diagnostics
 ```
 
@@ -59,29 +54,14 @@ Representative add, bitwise_not and flip cases also compare explicit Handle
 and convenience calls. Compare C++ results on the same device, with the same
 case, input range and timing protocol.
 
-For a local Optest run, set `FLAGCV_OPTEST=1` and point
-`FLAGCV_CPP_BENCHMARK` to the executable above. Run Optest from the FlagCV checkout.
-
-```bash
-FLAGCV_OPTEST=1 FLAGCV_CPP_BENCHMARK="$BIN" \
-  flagos-optest --gpus 0 --ops add --output-dir /tmp/flagcv-optest
-```
-
-Optest keeps `cpp-event.csv` and publishes Event latencies in milliseconds in
-`performance_result.json` for each operator. Only a valid same-device native
-Event measurement produces a speedup. A missing or failed comparator leaves
-the ratio blank. The Optest workflow builds the executable using the selected
-SDK and the OpenCV 5 CMake package.
-
 ## Baselines
 
 ### Native baselines
 
-| Measurement | Backend | Comparator | Supported cases |
-| --- | --- | --- | --- |
-| C++ Event | NVIDIA (H100, H20) | OpenCV CUDA | Cases with equivalent OpenCV CUDA semantics. |
-| Python Event diagnostic | NVIDIA (H100, H20) | OpenCV CUDA bridge | Supported packed Python workloads. |
-| Python Event diagnostic | Hygon BW1000 | ATen `out=` | Packed single-channel unmasked FP32 add, subtract, unit-scale multiply, and UINT8 AND and NOT. |
+| Backend | Comparator | Supported cases |
+| --- | --- | --- |
+| NVIDIA (H100, H20) | OpenCV CUDA | Cases with equivalent OpenCV CUDA semantics. |
+| Hygon BW1000 | ATen `out=` | Packed single-channel unmasked FP32 add, subtract, unit-scale multiply, and UINT8 AND and NOT. |
 
 Native comparators use equivalent semantics, the same device and stream, and
 preallocated output buffers. BW1000 layout and alignment requirements are defined
@@ -95,9 +75,8 @@ comparison leaves the formal speedup empty and records the reason.
 ### External baselines
 
 Load the [published Optest baseline](https://github.com/qcxl99/optest/blob/ec1eb1330661ca856032717e5afb77ef936655f7/data/op_flagcv_perf_baseline.json)
-with `--base-data` in the standalone Python benchmark. Each match uses the full
-case configuration, dtype and timing protocol. The raw ratio is NVIDIA baseline
-latency divided by FlagCV latency.
+with `--base-data`. Each match uses the full case configuration, dtype and timing
+protocol. The raw ratio is NVIDIA baseline latency divided by FlagCV latency.
 For eligible cases, divide that ratio by a measured resource factor, calculated
 as target hardware throughput divided by throughput on the actual NVIDIA
 reference device.
@@ -119,8 +98,8 @@ Event latency. To compare it with a device trace, supply `--target-profile` with
 the case configuration, runtime device UUID and production kernel dispatch.
 The `kernel_trace` object provides the profiler source, `duration_us` and the
 `single-kernel-after-256mib-eviction-copy/1` protocol. The reference uses an
-NCU cache flush. On the target, a separate 256 MiB copy evicts L2 before
-each sampled kernel. The copy stays outside the timed interval.
+NCU cache flush, while the target uses a separate eviction copy before its
+timed kernel. Both conditions and the device identities are recorded.
 
 For a DRAM-dominant reference whose working set exceeds the largest documented
 cache on each GPU,
@@ -130,7 +109,7 @@ by the measured target kernel duration. The baseline file can supply measured
 rates, largest cache sizes in bytes and evidence links in
 `_kernel_dram_calibration` using the
 `uint4-copy-512mib-16384x256-median/1` protocol. These fields are diagnostic.
-Formal Optest speedups use the C++ Event protocol above.
+Native comparisons and Optest Event speedups retain their timing protocols.
 
 ### OpenCV CUDA bridge
 

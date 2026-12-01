@@ -12,7 +12,6 @@
 #include <iomanip>
 #include <sstream>
 #include <iostream>
-#include <iterator>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -276,14 +275,9 @@ void benchmark(const Case& test, flagcv::Handle& handle, const Stream& stream,
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::optional<std::string_view> selected;
-  if (argc >= 5 && std::string_view(argv[argc - 2]) == "--op") {
-    selected = argv[argc - 1];
-    argc -= 2;
-  }
   if (argc < 3 || argc > 5) {
     std::cerr << "Usage: flagcv_benchmark_" FLAGCV_BENCHMARK_VENDOR
-                 " DEVICE OUTPUT.csv [ODD_SAMPLE_COUNT] [--diagnostics] [--op OPERATOR]\n";
+                 " DEVICE OUTPUT.csv [ODD_SAMPLE_COUNT] [--diagnostics]\n";
     return 2;
   }
   try {
@@ -293,11 +287,6 @@ int main(int argc, char** argv) {
     require(samples >= 3 && samples % 2 != 0, "expected an odd sample count >= 3");
     const bool diagnostics = argc == 5;
     if (diagnostics) require(std::string_view(argv[4]) == "--diagnostics", "unknown argument");
-    if (selected) {
-      require(std::any_of(std::begin(core_cases), std::end(core_cases),
-                          [&](const auto& test) { return name(test.op) == *selected; }),
-              "unknown benchmark operator");
-    }
     cuda_check(cudaSetDevice(device));
     cudaDeviceProp properties{};
     cuda_check(cudaGetDeviceProperties(&properties, device));
@@ -323,7 +312,6 @@ int main(int argc, char** argv) {
 #endif
     Stream stream;
     for (const auto& test : core_cases) {
-      if (selected && name(test.op) != *selected) continue;
       try {
         benchmark(test, handle, stream, out, samples, diagnostics);
       } catch (const std::exception& error) {

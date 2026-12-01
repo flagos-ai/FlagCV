@@ -47,7 +47,7 @@ endfunction()
 function(flagcv_add_gpu_benchmark vendor sdk)
   set(target flagcv_benchmark_${vendor})
   add_executable(${target} "${PROJECT_SOURCE_DIR}/benchmark/cpp/benchmark.cpp")
-  add_dependencies(${target} flagcv_core_workload flagcv_${vendor})
+  add_dependencies(${target} flagcv_core_workload)
   target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}"
     "${FLAGCV_VALIDATION_HEADERS}" "${PROJECT_BINARY_DIR}/benchmark")
   target_link_libraries(${target} PRIVATE flagcv opencv_core "${sdk}")

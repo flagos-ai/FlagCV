@@ -143,10 +143,6 @@ python tools/check_merge.py --profile "$BACKEND" --opencv-dir "$OpenCV_DIR" \
   --output "/tmp/flagcv-$BACKEND" "${profile_args[@]}"
 ```
 
-The device acceptance run writes `cpp-core.csv` with raw timings and
-`cpp-event.json` with formal C++ Event results in Optest format. The
-`python-core.json` report provides separate diagnostic measurements.
-
 For changes to installed compiler dependencies, check recompilation after
 modifying the shared dependency in the relocated package and restarting the
 consumer. Include the tested device, toolchain and commit with the PR results.
