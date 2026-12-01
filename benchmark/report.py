@@ -23,7 +23,7 @@ def _check_ms(value):
     return value
 
 
-def read_cpp(path):
+def read_cpp(path, *, op=None):
     with Path(path).open(newline="") as stream:
         header = stream.readline()
         if not header.startswith("# "):
@@ -31,7 +31,10 @@ def read_cpp(path):
         environment = dict(item.split("=", 1) for item in header[2:].strip().split(","))
         if environment["protocol"] != "flagcv-cpp-single-stream-event-and-api/1":
             raise ValueError("C++ timing protocol differs")
-        expected = {case_id(config): tuple(legacy) for legacy, config in cpp_cases()}
+        expected = {case_id(config): tuple(legacy) for legacy, config in cpp_cases()
+                    if op is None or config["op_name"] == op}
+        if not expected:
+            raise ValueError(f"unknown C++ benchmark operator: {op}")
         fields = ("op", "height", "width", "depth", "channels", "layout", "flip_code", "input_domain")
         explicit, convenience = {}, {}
         for row in csv.DictReader(stream):
@@ -52,6 +55,39 @@ def read_cpp(path):
             rows[key] = row
     _inventory(explicit, expected, "C++ Core")
     return environment, explicit, convenience
+
+
+def cpp_event_report(path, *, op=None):
+    """Export explicitly timed C++ Event results in Optest's per-operator format."""
+    environment, explicit, _ = read_cpp(path, op=op)
+    groups = {}
+    configs = {case_id(config): config for _, config in cpp_cases()}
+    dtypes = {"8U": "torch.uint8", "16U": "torch.uint16", "32F": "torch.float32"}
+    for key, row in explicit.items():
+        config = configs[key]
+        latency = _check_ms(row["device_us"]) / 1000
+        native_status = row["native_status"]
+        if native_status not in {"passed", "failed", "unavailable"}:
+            raise ValueError(f"{key}: unknown C++ native status {native_status}")
+        baseline = None
+        if native_status == "passed":
+            values = [_check_ms(value) for value in row["native_device_samples_us"].split(";")]
+            event_us = _check_ms(row["native_device_us"])
+            if len(values) != int(environment["samples"]) or median(values) != event_us:
+                raise ValueError(f"{key}: native Event samples do not match the reported median")
+            baseline = event_us / 1000
+        speedup = baseline / latency if baseline is not None else None
+        dtype = dtypes[row["depth"]]
+        groups.setdefault(row["op"], {}).setdefault(dtype, []).append({
+            "case_id": key, "config": config, "shape_detail": config["shapes"],
+            "latency": latency, "latency_base": baseline, "speedup": speedup,
+            "formal_status": "missing" if native_status == "unavailable" else native_status,
+            "formal_source": "origin", "formal_speedup": speedup, "native_status": native_status,
+            "measurement_scope": "cpp_event", "timing_protocol": environment["protocol"],
+        })
+    return {name: {"result": "passed", "details": [
+        {"dtype": dtype, "result": rows} for dtype, rows in by_dtype.items()
+    ]} for name, by_dtype in groups.items()}
 
 
 def read_python(path):

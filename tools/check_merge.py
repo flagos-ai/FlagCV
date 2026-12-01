@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from benchmark.report import read_cpp, read_python  # noqa: E402
+from benchmark.report import cpp_event_report, read_cpp, read_python  # noqa: E402
 from helpers.baseline import summarize  # noqa: E402
 from helpers.benchmark_protocol import PROFILES  # noqa: E402
 
@@ -116,7 +116,9 @@ def validate(args):
             kernels = read_python(python)
             if len(convenience) != 3:
                 raise ValueError("expected three steady-state setDevice comparison cases")
+            (output / "cpp-event.json").write_text(json.dumps(cpp_event_report(cpp), indent=2) + "\n")
             summary.update(device=device, cpp_cases=len(explicit), convenience_cases=len(convenience),
+                           formal_metric="cpp_event", formal_report="cpp-event.json",
                            python_cases=len(kernels),
                            cpp_native_statuses=dict(Counter(row["native_status"] for row in explicit.values())),
                            python_comparisons=summarize(list(kernels.values())))

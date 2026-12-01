@@ -12,6 +12,6 @@
 
 ## Performance (if applicable)
 
-<!-- Link same-device, same-protocol results and note comparison limits, or mark N/A. -->
+<!-- Link same-device C++ Event results for the explicit Handle path. Include the case count, native comparison coverage, and timing protocol, or mark N/A. -->
 
 See the [contribution guide](../CONTRIBUTING.md) for scope-specific checks.
