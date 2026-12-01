@@ -290,7 +290,7 @@ def _time_case(config, op_name, candidate, args, row):
     observations = read_json(target_profile).get("cases", {}) if target_profile else {}
     target = _target(args, vendor)
     external = external_result(base, row, latency, protocol, target,
-                               observations.get(row["case_id"]))
+                               observations.get(row["case_id"]), dispatch=getattr(candidate, "dispatch", None))
     return {
         "latency": latency, "latency_base": native_latency, "speedup": native_speedup,
         "latency_samples_ms": candidate_samples, "native_latency_samples_ms": baseline_samples,

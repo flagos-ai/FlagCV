@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from statistics import fmean
 
+from helpers.kernel_diagnostics import kernel_diagnostics
 from workloads.core import canonical, shape_key
 from runtime.identity import cuda_chip
 
@@ -131,10 +132,12 @@ def _scale(data, baseline, config, protocol, target, target_profile):
     return numerator, None, provenance
 
 
-def external_result(path, row, latency, protocol, target=None, target_profile=None):
+def external_result(path, row, latency, protocol, target=None, target_profile=None, *, dispatch=None):
     config, dtype = row["config"], row["dtype"]
     key = shape_key(config)
-    result = dict(base_latency_ms=None, base_raw_speedup=None, base_scaling_factor=None,
+    result = kernel_diagnostics({}, {}, config, target, None, None)
+    result["kernel_comparison_reason"] = "external baseline unavailable"
+    result.update(base_latency_ms=None, base_raw_speedup=None, base_scaling_factor=None,
                   compared_speedup=None, base_data_source=str(path) if path else None,
                   base_shape_key=key, base_miss_reason=None, normalization=None)
     if path is None:
@@ -147,7 +150,10 @@ def external_result(path, row, latency, protocol, target=None, target_profile=No
         result["base_miss_reason"] = "external case missing"
     elif canonical(record.get("config")) != canonical(config):
         result["base_miss_reason"] = "external case configuration differs"
-    elif record.get("timing_protocol") != protocol:
+    if result["base_miss_reason"] is not None:
+        return result
+    result.update(kernel_diagnostics(data, record, config, target, target_profile, dispatch))
+    if record.get("timing_protocol") != protocol:
         result["base_miss_reason"] = "external timing protocol differs"
     elif not _positive(record.get("latency_ms")) or record.get("status", "passed") != "passed":
         result["base_miss_reason"] = "external measurement unavailable"
@@ -155,7 +161,10 @@ def external_result(path, row, latency, protocol, target=None, target_profile=No
         result["base_miss_reason"] = "invalid raw latency ratio"
     else:
         base = record["latency_ms"]
-        scale, reason, provenance = _scale(data, record, config, protocol, target, target_profile)
+        event_profile = target_profile
+        if target_profile and "kernel_trace" in target_profile and "resource_profile" not in target_profile:
+            event_profile = None
+        scale, reason, provenance = _scale(data, record, config, protocol, target, event_profile)
         raw = base / latency
         if scale is not None and not _positive(raw / scale):
             scale, reason = None, "invalid normalized latency ratio"

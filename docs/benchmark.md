@@ -91,6 +91,26 @@ external file is absent. The resource factor for Python comparisons does not
 apply to the C++ API benchmark. The 0.90× native and 0.80× equivalent targets
 are reference values.
 
+### Device kernel transfer estimates
+
+An Optest NCU record can expose `base_kernel_duration_us` separately from its
+Event latency. To compare it with a device trace, supply `--target-profile` with
+the case configuration, runtime device UUID and production kernel dispatch.
+The `kernel_trace` object provides the profiler source, `duration_us` and the
+`single-kernel-after-256mib-eviction-copy/1` protocol. The reference uses an
+NCU cache flush, while the target uses a separate eviction copy before its
+timed kernel. Both conditions and the device identities are recorded.
+
+For a DRAM-dominant reference whose working set exceeds the largest documented
+cache on each GPU,
+`equivalent_kernel_us` divides the NCU duration by the target-to-reference
+streaming-copy bandwidth ratio. `normalized_kernel_speedup` divides this estimate
+by the measured target kernel duration. The baseline file can supply measured
+rates, largest cache sizes in bytes and evidence links in
+`_kernel_dram_calibration` using the
+`uint4-copy-512mib-16384x256-median/1` protocol. These fields are diagnostic.
+Native comparisons and Optest Event speedups retain their timing protocols.
+
 ### OpenCV CUDA bridge
 
 Build OpenCV 5 with `core` and `cudaarithm` for the target GPU. Set `OpenCV_DIR`
