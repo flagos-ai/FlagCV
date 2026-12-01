@@ -159,8 +159,8 @@ The `long` profile uses 1000 ms warmup and three paired rounds. `--warmup` and
 five warmups and 25 device Event samples, restoring inputs outside the timed
 region.
 
-Profiler kernel duration describes the measured dispatch. Event benchmark
-latency includes the measured operation on its stream. Use a kernel-derived
-resource factor only with a comparable timing boundary and evidence that the
-workload is limited by that resource. Record the protocol and input range with
-results so comparisons use the same conditions.
+Python benchmarks use device Event timing for consistency with Optest. For
+short operators, host-side submission and wrapper overhead may affect the
+measured latency. Cross-platform resource scaling is approximate, particularly
+for short or cache-resident workloads. C++ Event and API latencies are
+reported separately.
