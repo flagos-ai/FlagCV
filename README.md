@@ -2,58 +2,62 @@
 
 ## About
 
-FlagCV is part of FlagOS, a fully open-source system software stack designed to unify the model–system–chip layers and foster an open and collaborative ecosystem. It enables a "develop once, run anywhere" workflow across diverse AI accelerators, unlocking hardware performance, eliminating fragmentation among AI chipset-specific software stacks, and substantially lowering the cost of porting and maintaining AI workloads.
+FlagCV is part of [FlagOS](https://flagos.io/), a fully open-source system software stack designed to unify the model–system–chip layers and foster an open and collaborative ecosystem.
 
-FlagCV is a high-performance computer vision library implemented in Triton language. It provides optimized implementations of common image processing primitives (color conversion, filtering, geometric transforms, and arithmetic operations) behind OpenCV-shaped interfaces, benchmarked against OpenCV CUDA baselines to deliver reference-level correctness with competitive performance across diverse GPU architectures.
+FlagCV is a high-performance, cross-platform computer vision operator library implemented in [Triton](https://github.com/triton-lang/triton). It provides optimized implementations of common computer vision operators through unified C++ APIs.
 
-Built on FlagTree (a FlagOS-maintained Triton fork supporting multiple hardware backends), FlagCV offers a vendor-agnostic operator interface with pluggable backend support.
+Built on [FlagTree](https://github.com/flagos-ai/flagtree), FlagCV provides common kernels and hardware-specific optimizations across diverse hardware platforms.
 
 ## Quick Start
 
 ### Requirements
 
-Common to every backend:
-
+- Linux
 - CMake 3.23+ and a C++17 compiler
-- Python 3 with [Triton/FlagTree](https://github.com/FlagTree/flagtree) installed. FlagCV compiles kernels at run time in a Python process that it starts itself; `libflagcv` does not link Python.
+- Python 3.10+ with the corresponding FlagTree distribution
+- SDK and toolchain for the selected hardware backend
 
-Plus the toolchain of the backend you build. `libflagcv` itself links no vendor SDK and no CUDA: it reaches the device only through a `dlopen`'d plugin, so selecting a backend never changes the core.
+FlagCV compiles Triton kernels at runtime and accesses hardware through pluggable backends. The core library is independent of vendor-specific SDKs.
 
-| `FLAGCV_BACKENDS` entry | Plugin links |
+### Hardware Backends
+
+| `FLAGCV_BACKENDS` entry | Runtime API |
 |---|---|
-| `nvidia` | CUDA driver API (`CUDA::cuda_driver`) |
-| `iluvatar` | CUDA-compatible driver API (`CUDA::cuda_driver`) |
-| `ascend` | AscendCL / runtime |
-| `hygon` | HIP runtime |
-| `mthreads` | MUSA runtime |
-| `thead` | PPU driver API (`CUstream`), T-Head PPU SDK |
+| `nvidia` | CUDA driver API |
+| `amd` | ROCm HIP runtime |
+| `hygon` | DTK HIP runtime |
+| `iluvatar` | CUDA-compatible driver API (CoreX) |
+| `mthreads` | MThreads MUSA runtime |
+| `thead` | T-Head PPU driver API |
 
-The NVIDIA backend is the one built and tested here; the other five implement
-the same plugin contract and compile against their SDKs when it is present
-(`-DCUDAToolkit_ROOT=<corex>` for `iluvatar`).
+See [Supported Operators and Hardware](docs/operators.md) for validated devices and preview backends.
+See the [Testing Guide](docs/testing.md#device-tests) for backend setup and device tests, and [Performance Benchmarking](docs/benchmark.md) for benchmarks and baseline collection.
 
-C++ interface conventions and the call path are documented in
-[C++ operator interfaces](docs/cpp-operators.md).
+## Build and Test
 
-## Build and test
+Select the backend through `FLAGCV_BACKENDS`:
 
 ```sh
-cmake -B build -DBUILD_SHARED_LIBS=ON -DFLAGCV_BUILD_TESTS=ON
-cmake --build build -j
-CUDA_VISIBLE_DEVICES=0 ctest --test-dir build --output-on-failure
+cmake -S . -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DFLAGCV_BACKENDS=nvidia \
+  -DFLAGCV_BUILD_TESTS=ON
+
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
-`FLAGCV_BUILD_TESTS` enables CTest integration; no C++ operator tests are currently registered.
-
-### Use from C++
-
-Install, then point your project at the install prefix:
+Install FlagCV:
 
 ```sh
 cmake --install build --prefix /opt/flagcv
 ```
 
-Build the library as shared when installing it: `libflagcv` finds its backend plugins and kernel sources relative to its own location.
+This example runs the default test suite. See [Testing](docs/testing.md) for the host-only workflow, device tests, and benchmark instructions.
+
+### Use from C++
+
+FlagCV C++ APIs support explicit device selection and optional native streams.
 
 `CMakeLists.txt`:
 
@@ -62,7 +66,7 @@ cmake_minimum_required(VERSION 3.23)
 project(flip_demo LANGUAGES CXX)
 
 find_package(FlagCV REQUIRED)
-find_package(CUDAToolkit REQUIRED)  # only for cudaMalloc in this demo
+find_package(CUDAToolkit REQUIRED)
 
 add_executable(flip_demo main.cpp)
 target_link_libraries(flip_demo PRIVATE FlagCV::flagcv CUDA::cudart)
@@ -72,9 +76,7 @@ target_link_libraries(flip_demo PRIVATE FlagCV::flagcv CUDA::cudart)
 
 ```cpp
 #include <flagcv/flagcv.hpp>
-
 #include <cuda_runtime.h>
-
 #include <cstdio>
 
 int main() {
@@ -82,20 +84,22 @@ int main() {
   unsigned char host[] = {1, 2, 3, 4,
                           5, 6, 7, 8};
 
-  // FlagCV never allocates device memory: the caller owns both buffers.
+  cudaSetDevice(0);  // Select the CUDA device for the caller's allocations.
+  flagcv::setDevice("nvidia", 0);  // Select FlagCV's logical device.
+
   void *src = nullptr, *dst = nullptr;
   cudaMalloc(&src, sizeof(host));
   cudaMalloc(&dst, sizeof(host));
   cudaMemcpy(src, host, sizeof(host), cudaMemcpyHostToDevice);
 
-  flagcv::Handle handle("nvidia", 0);  // backend plugin + kernel cache
   flagcv::GpuMat in(src, width, height, flagcv::Depth::k8U, 1);
   flagcv::GpuMat out(dst, width, height, flagcv::Depth::k8U, 1);
-  flagcv::flip(handle, in, out, 1);  // 1: mirror columns, 0: rows, -1: both
 
-  // flip is enqueued on the default stream; this copy waits for it.
+  flagcv::flip(in, out, 1);
+
   cudaMemcpy(host, dst, sizeof(host), cudaMemcpyDeviceToHost);
-  for (unsigned char v : host) std::printf("%d ", v);  // 4 3 2 1 8 7 6 5
+  for (unsigned char v : host)
+    std::printf("%d ", v);
   std::printf("\n");
 
   cudaFree(src);
@@ -103,29 +107,57 @@ int main() {
 }
 ```
 
+Build and run:
+
 ```sh
 cmake -B build -DCMAKE_PREFIX_PATH=/opt/flagcv
 cmake --build build
 ./build/flip_demo
 ```
 
-The first call in a process takes about 2 seconds: it starts the compiler process and compiles the kernel. Later calls only launch. A call compiles again only when it needs a new kernel variant: a different pixel depth, channel count or flip direction, or a width, row pitch or buffer address that changes between a multiple of 16 and not. Each variant compiles once per process. Compiled binaries are cached under `~/.cache/flagcv`.
+Expected output:
 
-### Live performance baseline
+```text
+4 3 2 1 8 7 6 5
+```
 
-Python benchmarks compare candidates with OpenCV CUDA executed on the same
-inputs and CUDA stream. Build the validation bridge separately following
-[OpenCV CUDA reference](docs/opencv-add-reference.md). The default comparison
-checks correctness before timing; `--baseline none` selects candidate-only
-timing. See [Python evaluation](docs/python-evaluation.md) for invocation options.
+For explicit device and stream management, use a `Handle`:
 
-### Environment variables
+```cpp
+flagcv::Handle handle("nvidia", 0);
+flagcv::flip(handle, in, out, 1, stream);
+```
+
+Both interfaces share the same runtime and kernel implementation. Compiled kernels are cached for subsequent execution.
+
+See [C++ Operator Interfaces](docs/cpp-operators.md) for more information.
+
+## Environment Variables
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `FLAGCV_PYTHON` | `python3` | Interpreter for the compiler process; it must have Triton installed |
-| `FLAGCV_CACHE_DIR` | `~/.cache/flagcv` | Where compiled kernel binaries are written |
-| `FLAGCV_DATA_DIR` | `<prefix>/share/flagcv`, else the source tree | Kernel sources, compiler and platform providers |
-| `FLAGCV_PLUGIN_DIR` | `<prefix>/lib/flagcv`, else the build tree | Backend plugins (`libflagcv_<backend>.so`) |
+| `FLAGCV_PYTHON` | `python3` | Python interpreter for kernel compilation |
+| `FLAGCV_CACHE_DIR` | `~/.cache/flagcv` | Compiled kernel cache |
+| `FLAGCV_DATA_DIR` | Install prefix or source tree | Kernel and compiler resources |
+| `FLAGCV_PLUGIN_DIR` | Install prefix or build tree | Backend plugins |
+| `FLAGCV_COMPILER_TIMEOUT_MS` | `120000` | Compiler request timeout in milliseconds |
 
-See [docs/architecture.md](docs/architecture.md) for how the runtime, the compiler process and the plugins fit together, and [docs/operator-development.md](docs/operator-development.md) for adding an operator.
+## Documentation
+
+Refer to the following documentation for more information on using and developing FlagCV:
+
+- [Architecture](docs/architecture.md) — Runtime design, kernel compilation, and multi-backend support.
+- [Supported Operators and Hardware](docs/operators.md) — Operator capabilities and backend status.
+- [Operator Development](docs/operator-development.md) — Adding and optimizing operators.
+- [Testing](docs/testing.md) — Correctness testing and backend validation.
+- [Benchmarking](docs/benchmark.md) — Performance testing and comparison methods.
+
+## Contribution
+
+Contributions to FlagCV are welcome. Please refer to the [Contribution Guide](CONTRIBUTING.md) for development guidelines.
+
+Please file an issue for feature requests or bug reports.
+
+## License
+
+FlagCV is licensed under the [Apache License (Version 2.0)](LICENSE).

@@ -68,13 +68,74 @@ def test_detects_nvidia_runtime():
     assert runtime._detect_vendor(torch) == "nvidia"
 
 
-def test_detection_failure_is_explicit(monkeypatch):
+def test_unsupported_backends_are_explicit_only(monkeypatch):
     torch = SimpleNamespace(
         version=SimpleNamespace(hip=None),
         cuda=SimpleNamespace(is_available=lambda: False),
+        npu=object(),
+        mlu=object(),
+        gcu=object(),
     )
-    monkeypatch.setattr(
-        runtime.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1)
-    )
+    commands = []
+
+    def run(command, **_):
+        commands.append(command[0])
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(runtime.subprocess, "run", run)
     with pytest.raises(RuntimeError, match="No accelerator detected"):
         runtime._detect_vendor(torch)
+    assert set(commands) == {
+        "nvidia-smi", "rocm-smi", "mthreads-gmi", "hy-smi", "ixsmi", "ppu-smi",
+    }
+
+
+@pytest.mark.parametrize("requested,arch,wave,valid", [
+    ("amd", "gfx1100", 32, True),
+    ("hygon", "gfx936", 64, True),
+    ("hygon", "gfx938", 64, True),
+    ("amd", "gfx936", 64, False),
+    ("amd", "gfx938", 64, False),
+    ("hygon", "gfx1100", 32, False),
+    ("hygon", "gfx938", 32, False),
+    ("amd", "gfx942", 64, False),
+])
+def test_explicit_hip_vendor_checks_actual_target(monkeypatch, requested, arch, wave, valid):
+    from contextlib import contextmanager
+
+    selected = []
+
+    @contextmanager
+    def use_device(index):
+        selected.append(index)
+        yield
+
+    torch = SimpleNamespace(version=SimpleNamespace(hip="6"),
+                            device=lambda selection: SimpleNamespace(index=int(selection.split(":")[1])),
+                            cuda=SimpleNamespace(device=use_device))
+    target = SimpleNamespace(backend="hip", arch=arch, warp_size=wave)
+    triton = SimpleNamespace(runtime=SimpleNamespace(driver=SimpleNamespace(
+        active=SimpleNamespace(get_current_target=lambda: target))))
+    monkeypatch.setenv("GEMS_VENDOR", requested)
+    monkeypatch.setattr(runtime, "_torch_runtime", lambda: torch)
+    monkeypatch.setattr(runtime.importlib, "import_module", lambda name: triton)
+    if valid:
+        assert runtime.resolve_device("cuda:1") == runtime.RuntimeDevice(requested, "cuda:1")
+    else:
+        with pytest.raises(ValueError, match="does not match|unsupported HIP"):
+            runtime.resolve_device("cuda:1")
+    assert selected == [1]
+
+
+def test_removed_hip_vendor(monkeypatch):
+    monkeypatch.setenv("GEMS_VENDOR", "hip")
+    with pytest.raises(ValueError, match="Unknown GEMS_VENDOR.*hip"):
+        runtime.resolve_device("cuda:0")
+
+
+def test_nvidia_selection_rejects_hip_runtime(monkeypatch):
+    monkeypatch.setenv("GEMS_VENDOR", "nvidia")
+    torch = SimpleNamespace(version=SimpleNamespace(hip="6"))
+    monkeypatch.setattr(runtime, "_torch_runtime", lambda: torch)
+    with pytest.raises(ValueError, match="does not match"):
+        runtime.resolve_device("cuda:1")
