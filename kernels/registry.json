@@ -2,6 +2,16 @@
   "platform": "common",
   "kernels": [
     {
+      "name": "resize",
+      "source": "common/resize.py",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py",
+        "common/_h100_launch_configs.py"
+      ],
+      "function": "resize_half_kernel"
+    },
+    {
       "name": "flip",
       "source": "common/flip.py",
       "function": "flip_kernel"
@@ -30,6 +40,151 @@
       "name": "bitwise_not",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel"
+    },
+    {
+      "name": "threshold",
+      "source": "common/threshold.py",
+      "function": "threshold_kernel",
+      "dependencies": [
+        "common/_kernel_launch_cache.py"
+      ]
+    },
+    {
+      "name": "cvt_color",
+      "source": "common/cvt_color.py",
+      "function": "cvt_color_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py"
+      ]
+    },
+    {
+      "name": "in_range",
+      "source": "common/in_range.py",
+      "function": "in_range_kernel",
+      "dependencies": [
+        "common/_kernel_launch_cache.py"
+      ]
+    },
+    {
+      "name": "copy_make_border",
+      "source": "common/copy_make_border.py",
+      "function": "copy_make_border_kernel",
+      "dependencies": [
+        "common/_kernel_launch_cache.py",
+        "common/_image_sampling.py"
+      ]
+    },
+    {
+      "name": "gaussian_blur",
+      "source": "common/gaussian_blur.py",
+      "function": "gaussian_blur_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py"
+      ]
+    },
+    {
+      "name": "warp_affine",
+      "source": "common/warp_affine.py",
+      "function": "cpp_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py"
+      ]
+    },
+    {
+      "name": "warp_perspective",
+      "source": "common/warp_perspective.py",
+      "function": "cpp_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py"
+      ]
+    },
+    {
+      "name": "remap",
+      "source": "common/remap.py",
+      "function": "cpp_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py"
+      ]
+    },
+    {
+      "name": "blob_from_images_with_params",
+      "source": "common/blob_from_images_with_params.py",
+      "function": "cpp_kernel",
+      "dependencies": [
+        "common/resize.py",
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py"
+      ]
+    },
+    {
+      "name": "contour_init_count",
+      "source": "common/find_contours.py",
+      "function": "contour_init_count"
+    },
+    {
+      "name": "contour_boundaries",
+      "source": "common/find_contours.py",
+      "function": "contour_boundaries"
+    },
+    {
+      "name": "contour_scan_stage",
+      "source": "common/find_contours.py",
+      "function": "contour_scan_stage"
+    },
+    {
+      "name": "contour_pack",
+      "source": "common/find_contours.py",
+      "function": "contour_pack"
+    },
+    {
+      "name": "contour_links",
+      "source": "common/find_contours.py",
+      "function": "contour_links"
+    },
+    {
+      "name": "contour_jump_min",
+      "source": "common/find_contours.py",
+      "function": "contour_jump_min"
+    },
+    {
+      "name": "contour_vertices",
+      "source": "common/find_contours.py",
+      "function": "contour_vertices"
+    },
+    {
+      "name": "contour_parents",
+      "source": "common/find_contours.py",
+      "function": "contour_parents"
+    },
+    {
+      "name": "contour_prepare_output",
+      "source": "common/find_contours.py",
+      "function": "contour_prepare_output"
+    },
+    {
+      "name": "contour_jump_sum",
+      "source": "common/find_contours.py",
+      "function": "contour_jump_sum"
+    },
+    {
+      "name": "contour_emit",
+      "source": "common/find_contours.py",
+      "function": "contour_emit"
+    },
+    {
+      "name": "contour_siblings",
+      "source": "common/find_contours.py",
+      "function": "contour_siblings"
+    },
+    {
+      "name": "contour_finish_hierarchy",
+      "source": "common/find_contours.py",
+      "function": "contour_finish_hierarchy"
     }
   ]
 }
