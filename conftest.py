@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared pytest contract for FlagCV correctness and benchmark evaluation."""
 
 import importlib.util

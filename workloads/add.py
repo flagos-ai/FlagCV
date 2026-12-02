@@ -1,6 +1,9 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Correctness and timing workloads for add."""
 
-from helpers.inputs import generate_tensor_input
+from workloads._inputs import generate_tensor_input
 
 OP_NAME = "add"
 _TIMING_SHAPES = ((64, 64), (480, 640), (1080, 1920), (2160, 3840))

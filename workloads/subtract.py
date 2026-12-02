@@ -1,6 +1,9 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Correctness and timing workloads for subtract."""
 
-from helpers.inputs import generate_tensor_input
+from workloads._inputs import generate_tensor_input
 
 OP_NAME = "subtract"
 _TIMING_SHAPES = (
