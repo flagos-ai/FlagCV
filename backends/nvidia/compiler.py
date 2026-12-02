@@ -35,4 +35,15 @@ def identify():
 
 def compile(request):
     tuning, num_warps, grid, _ = compile_with_plan(request)
-    return compile_kernel(request, tuning, num_warps, grid)
+    fuse = not (
+        request["kernel"]
+        in (
+            "resize",
+            "warp_affine",
+            "warp_perspective",
+            "remap",
+            "blob_from_images_with_params",
+        )
+        and request["images"][0]["depth"] in ("16U", "16S")
+    )
+    return compile_kernel(request, tuning, num_warps, grid, enable_fp_fusion=fuse)

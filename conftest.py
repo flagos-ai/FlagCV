@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared pytest contract for FlagCV correctness and benchmark evaluation."""
 
 import importlib.util
@@ -12,9 +15,13 @@ from runtime import resolve_device
 _ROOT = Path(__file__).resolve().parent
 OPERATORS = tuple(
     sorted(
-        path.stem
-        for path in (_ROOT / "reference").glob("*.py")
-        if not path.stem.startswith("_")
+        {
+            path.stem
+            for directory in ("reference", "workloads")
+            for path in (_ROOT / directory).glob("*.py")
+            if not path.stem.startswith("_")
+            and path.stem != "image_cases"
+        }
     )
 )
 
@@ -65,6 +72,7 @@ def pytest_addoption(parser):
     group.addoption("--case-id", action="append", default=[])
     group.addoption("--record", choices=["none", "log", "json"], default="none")
     group.addoption("--output", type=Path)
+    group.addoption("--base-data", type=Path)
     group.addoption(
         "--baseline", choices=("opencv-cuda", "none"), default="opencv-cuda"
     )

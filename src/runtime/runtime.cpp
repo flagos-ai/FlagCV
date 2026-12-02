@@ -4,7 +4,9 @@
 
 #include <dlfcn.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -144,10 +146,15 @@ struct Handle::State {
   std::string target;
   std::string compiler_identity;  // fetched on the first launch
   std::unordered_map<std::string, LoadedKernel> kernels;
+  const FlagcvGraphV1* graph_api = nullptr;
+  bool graph_api_loaded = false;
+  std::string graph_key;
+  void* graph = nullptr;  // Keep only the last sequence, bounding cache memory.
 
   ~State() {
     // The cache goes before the plugin context it was loaded into.
     if (plugin == nullptr) return;
+    if (graph != nullptr) graph_api->destroy(context, graph);
     for (auto& entry : kernels) plugin->unload(context, entry.second.kernel);
     kernels.clear();
     if (context != nullptr) plugin->destroy_context(context);
@@ -211,8 +218,20 @@ ResolvedKernel resolve_kernel(const std::string& backend,
               backend + "'");
 }
 
-void launch(Handle& handle, const LoweredOp& op,
-            const std::vector<void*>& pointers, Stream stream) {
+namespace {
+struct PreparedLaunch {
+  FlagcvKernelCall call{};
+  std::vector<std::uint64_t> device_ptrs;
+  std::vector<std::int64_t> wide;
+  std::vector<std::int32_t> narrow;
+  std::vector<double> scalars;
+  std::vector<void*> args;
+  std::vector<unsigned int> kinds;
+};
+}  // namespace
+
+static PreparedLaunch prepare_launch(Handle& handle, const LoweredOp& op,
+                                     const std::vector<void*>& pointers) {
   auto& state = HandleAccess::state(handle);
   const FlagcvBackendV2& plugin = *state.plugin;
   if (pointers.size() != op.images.size()) {
@@ -235,7 +254,9 @@ void launch(Handle& handle, const LoweredOp& op,
   }
   for (const auto& param : op.params) {
     key << '|' << param.name << '=';
-    if (param.compile_time)
+    if (param.floating_point)
+      key << "fp64";
+    else if (param.compile_time)
       key << param.value;
     else
       key << runtime_type(param.value) << (divisible16(param) ? ":16" : "");
@@ -268,7 +289,9 @@ void launch(Handle& handle, const LoweredOp& op,
     for (std::size_t i = 0; i < op.params.size(); ++i) {
       const auto& param = op.params[i];
       body << (i ? "," : "") << "{\"name\":" << json::quote(param.name);
-      if (param.compile_time)
+      if (param.floating_point)
+        body << ",\"type\":\"fp64\"}";
+      else if (param.compile_time)
         body << ",\"type\":\"constexpr\",\"value\":" << param.value << "}";
       else
         body << ",\"type\":\"" << runtime_type(param.value)
@@ -341,13 +364,17 @@ void launch(Handle& handle, const LoweredOp& op,
   // `kinds` records each argument's width in the same order: 0 for an 8-byte
   // value (device pointer or i64), 1 for a 4-byte one (i32). Only Ascend's
   // packed launch needs it; the others launch from the pointer array alone.
-  std::vector<std::uint64_t> device_ptrs(pointers.size());
-  std::vector<std::int64_t> wide;
-  std::vector<std::int32_t> narrow;
+  PreparedLaunch prepared;
+  prepared.device_ptrs.resize(pointers.size() + 2, 0);
+  auto& device_ptrs = prepared.device_ptrs;
+  auto& wide = prepared.wide;
+  auto& narrow = prepared.narrow;
+  auto& scalars = prepared.scalars;
+  scalars.reserve(op.params.size());
   wide.reserve(op.params.size());
   narrow.reserve(op.params.size());
-  std::vector<void*> args;
-  std::vector<unsigned int> kinds;
+  auto& args = prepared.args;
+  auto& kinds = prepared.kinds;
   for (std::size_t i = 0; i < pointers.size(); ++i) {
     device_ptrs[i] = reinterpret_cast<std::uintptr_t>(pointers[i]);
     args.push_back(&device_ptrs[i]);
@@ -355,7 +382,11 @@ void launch(Handle& handle, const LoweredOp& op,
   }
   for (const auto& param : op.params) {
     if (param.compile_time) continue;  // baked into the binary, not an argument
-    if (fits_i32(param.value)) {
+    if (param.floating_point) {
+      scalars.push_back(param.real_value);
+      args.push_back(&scalars.back());
+      kinds.push_back(0);
+    } else if (fits_i32(param.value)) {
       narrow.push_back(static_cast<std::int32_t>(param.value));
       args.push_back(&narrow.back());
       kinds.push_back(1);
@@ -365,21 +396,112 @@ void launch(Handle& handle, const LoweredOp& op,
       kinds.push_back(0);
     }
   }
-  std::uint64_t global_scratch = 0, profile_scratch = 0;
   if (plugin.appends_scratch_args) {
     // Triton's ABI ends with two scratch pointers. The compiler rejects any
     // kernel that needs real scratch memory, so null is correct here.
-    args.push_back(&global_scratch);
-    args.push_back(&profile_scratch);
+    args.push_back(&device_ptrs[pointers.size()]);
+    args.push_back(&device_ptrs[pointers.size() + 1]);
     kinds.push_back(0);
     kinds.push_back(0);
   }
 
-  if (plugin.launch(state.context, kernel.kernel, grid, kernel.block_threads,
-                    kernel.shared_bytes, stream, args.data(), kinds.data(),
-                    static_cast<unsigned int>(args.size())) != 0) {
-    throw Error(plugin.last_error());
+  prepared.call.kernel = kernel.kernel;
+  std::copy_n(grid, 3, prepared.call.grid);
+  prepared.call.block_threads = kernel.block_threads;
+  prepared.call.shared_bytes = kernel.shared_bytes;
+  prepared.call.args = args.data();
+  prepared.call.kinds = kinds.data();
+  prepared.call.num_args = static_cast<unsigned int>(args.size());
+  return prepared;
+}
+
+void launch(Handle& handle, const LoweredOp& op,
+            const std::vector<void*>& pointers, Stream stream) {
+  auto prepared = prepare_launch(handle, op, pointers);
+  const auto& call = prepared.call;
+  auto& state = HandleAccess::state(handle);
+  if (state.plugin->launch(state.context, call.kernel, call.grid,
+                           call.block_threads, call.shared_bytes, stream,
+                           call.args, call.kinds, call.num_args) != 0)
+    throw Error(state.plugin->last_error());
+}
+
+void launch_sequence(Handle& handle, const std::vector<LoweredLaunch>& stages,
+                     Stream stream) {
+  auto& state = HandleAccess::state(handle);
+  if (!state.graph_api_loaded) {
+    void* library =
+        ::dlopen(plugin_path(state.backend).c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (library != nullptr) {
+      auto entry = reinterpret_cast<FlagcvGraphEntry>(
+          ::dlsym(library, FLAGCV_GRAPH_ENTRY));
+      if (entry != nullptr) {
+        auto api = entry();
+        if (api != nullptr && api->version == 1) state.graph_api = api;
+      }
+      ::dlclose(
+          library);  // load_plugin retains the original library reference.
+    }
+    state.graph_api_loaded = true;
   }
+  if (state.graph_api == nullptr) {
+    for (const auto& stage : stages)
+      launch(handle, stage.op, stage.pointers, stream);
+    return;
+  }
+  // Graphs bind argument VALUES, unlike compiled-kernel caches. Include
+  // addresses, all scalar values and metadata so changed buffers or parameters
+  // cannot replay a stale call. Pixel contents are deliberately absent: kernels
+  // reread them.
+  std::string key;
+  auto append = [&](const auto& value) {
+    key.append(reinterpret_cast<const char*>(&value), sizeof(value));
+  };
+  auto name = [&](const std::string& value) {
+    append(value.size());
+    key += value;
+  };
+  append(stages.size());
+  for (const auto& stage : stages) {
+    name(stage.op.kernel);
+    append(stage.pointers.size());
+    for (auto pointer : stage.pointers) append(pointer);
+    for (const auto& image : stage.op.images) {
+      name(image.name);
+      append(image.depth);
+      append(image.channels);
+      append(image.width);
+      append(image.height);
+      append(image.row_stride);
+    }
+    append(stage.op.params.size());
+    for (const auto& param : stage.op.params) {
+      name(param.name);
+      append(param.value);
+      append(param.real_value);
+      append(param.floating_point);
+      append(param.compile_time);
+      append(param.divisibility_hint);
+    }
+  }
+  if (state.graph == nullptr || key != state.graph_key) {
+    std::vector<PreparedLaunch> prepared;
+    prepared.reserve(stages.size());
+    for (const auto& stage : stages)
+      prepared.push_back(prepare_launch(handle, stage.op, stage.pointers));
+    std::vector<FlagcvKernelCall> calls;
+    for (const auto& entry : prepared) calls.push_back(entry.call);
+    void* graph = nullptr;
+    if (state.graph_api->create(state.context, calls.data(), calls.size(),
+                                &graph) != 0)
+      throw Error(state.plugin->last_error());
+    if (state.graph != nullptr)
+      state.graph_api->destroy(state.context, state.graph);
+    state.graph = graph;
+    state.graph_key = std::move(key);
+  }
+  if (state.graph_api->launch(state.context, state.graph, stream) != 0)
+    throw Error(state.plugin->last_error());
 }
 
 }  // namespace flagcv

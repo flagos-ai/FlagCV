@@ -42,7 +42,7 @@ void CompilerClient::start() {
   // in FLAGCV_DATA_DIR; the rest of the environment passes through untouched.
   std::vector<std::string> env_storage;
   const char* old_path = std::getenv("PYTHONPATH");
-  env_storage.push_back("PYTHONPATH=" + data + "/compiler" +
+  env_storage.push_back("PYTHONPATH=" + data + "/compiler:" + data +
                         (old_path != nullptr && *old_path
                              ? std::string(":") + old_path
                              : std::string()));

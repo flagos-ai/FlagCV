@@ -111,3 +111,5 @@ extern "C" __attribute__((visibility("default"))) const FlagcvBackendV2*
 flagcv_backend_v2() {
   return flagcv::driver::table<NvidiaApi>();
 }
+
+#include "backends/nvidia/graphs.hpp"

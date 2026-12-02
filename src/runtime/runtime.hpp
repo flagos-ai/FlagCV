@@ -5,15 +5,14 @@
 
 #include <flagcv/handle.hpp>
 #include <flagcv/types.hpp>
+#include <vector>
 
 #include "src/lowering/lowering.hpp"
-
-#include <vector>
 
 namespace flagcv {
 
 /*
- * The single execution path every operator entry point funnels into.
+ * Compile and launch one lowered kernel.
  *
  * Resolves the kernel, compiles on a cache miss, launches on `stream`. Does
  * not synchronize.
@@ -21,10 +20,13 @@ namespace flagcv {
  * Lowering happens in the entry point, not here, so invalid operands are
  * rejected on every call rather than only on a cache miss.
  */
-void launch(Handle& handle,
-            const LoweredOp& op,
-            const std::vector<void*>& pointers,
-            Stream stream);
+void launch(Handle& handle, const LoweredOp& op,
+            const std::vector<void*>& pointers, Stream stream);
+
+// Use an optional backend graph for repeated sequences; otherwise launch in
+// order.
+void launch_sequence(Handle& handle, const std::vector<LoweredLaunch>& stages,
+                     Stream stream);
 
 /*
  * Resolves an operation to a kernel source and entry function.
