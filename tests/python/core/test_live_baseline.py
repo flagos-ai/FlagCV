@@ -21,7 +21,12 @@ def config(baseline="opencv-cuda"):
 @pytest.mark.parametrize("broken", ["candidate", "baseline", "mutation"])
 def test_invalid_output_fails_before_timing(monkeypatch, broken):
     torch = pytest.importorskip("torch")
-    from reference.add import reference
+    from reference import _DEFAULT_REFERENCES
+
+    def reference(a, b, dst):
+        return torch.add(a, b, out=dst)
+
+    monkeypatch.setitem(_DEFAULT_REFERENCES, "add", reference)
 
     args = (torch.ones(2, 3), torch.ones(2, 3), torch.empty(2, 3))
     baseline_args = (*args[:2], torch.empty_like(args[2]))

@@ -46,8 +46,9 @@ def test_invalid_decisions_are_rejected(tmp_path, invalid):
 
 
 @pytest.mark.parametrize("backend", ["cpu", "cuda", "error"])
+@pytest.mark.parametrize("op", ["resize", "add", "flip"])
 def test_python_runner_obeys_native_selection_and_propagates_errors(
-    monkeypatch, backend
+    monkeypatch, backend, op
 ):
     # No CUDA or timer is executed: this verifies the harness wiring only.
     from contextlib import nullcontext
@@ -60,8 +61,10 @@ def test_python_runner_obeys_native_selection_and_propagates_errors(
     decision = dict(backend=backend, reason="native_probe", detail="test")
 
     class Reference:
-        def __init__(self, *args):
-            pass
+        def __init__(self, case, source, maps=(), second=None):
+            assert source is args[0]
+            assert second is (args[1] if op == "add" else None)
+            assert maps == ()
 
         def __enter__(self):
             return self
@@ -115,7 +118,7 @@ def test_python_runner_obeys_native_selection_and_propagates_errors(
     config = SimpleNamespace(
         getoption=options.__getitem__, _evaluation=SimpleNamespace(timings=0)
     )
-    case = cases("resize")[0]
+    case = cases(op)[0]
     args = (SimpleNamespace(device="cuda"), object(), case)
     if backend == "error":
         with pytest.raises(RuntimeError, match="CUDA execution failed"):

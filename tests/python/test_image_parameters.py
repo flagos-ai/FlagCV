@@ -7,7 +7,7 @@ from copy import deepcopy
 
 import pytest
 
-from reference.opencv_cpu import ImageReference
+from reference.opencv import ImageReference
 from tests.python.common.image_correctness import check_image, compare_output
 from workloads.image_cases import cases
 

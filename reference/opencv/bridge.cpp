@@ -125,25 +125,10 @@ int flagcv_reference_copy_contours(void* context, void* points, void* offsets,
 
 extern "C" int flagcv_reference_set_input(void* handle, const void* data,
                                           int depth, const float* mx,
-                                          const float* my) {
+                                          const float* my, const void* second) {
   try {
     auto& ctx = *static_cast<Context*>(handle);
-    cv::Mat image(ctx.height, ctx.width, CV_MAKETYPE(depth, ctx.channels),
-                  const_cast<void*>(data));
-    image.copyTo(ctx.src);
-    const auto* bytes = static_cast<const unsigned char*>(data);
-    const auto image_bytes = image.total() * image.elemSize();
-    for (size_t i = 0; i < ctx.images.size(); ++i) {
-      cv::Mat batch_image(ctx.height, ctx.width, image.type(),
-                          const_cast<unsigned char*>(bytes + i * image_bytes));
-      batch_image.copyTo(ctx.images[i]);
-    }
-    if (mx && my) {
-      cv::Mat(ctx.height, ctx.width, CV_32F, const_cast<float*>(mx))
-          .copyTo(ctx.map_x);
-      cv::Mat(ctx.height, ctx.width, CV_32F, const_cast<float*>(my))
-          .copyTo(ctx.map_y);
-    }
+    ctx.set_input(data, depth, mx, my, second);
     return 0;
   } catch (const std::exception& ex) {
     error = ex.what();

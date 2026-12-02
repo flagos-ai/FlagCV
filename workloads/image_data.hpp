@@ -39,10 +39,11 @@ struct ImageData {
   int height, width, channels, interpolation = cv::INTER_LINEAR;
   int border_mode = cv::BORDER_CONSTANT, color_code = 0, threshold_mode = 0;
   int contour_mode = 0, ksize = 0, top = 0, bottom = 0, left = 0, right = 0;
+  int flip_code = 0;
   double threshold_value = 0, maxval = 0, sigma = 0;
   cv::Size dsize;
   cv::Scalar value, lower, upper;
-  cv::Mat src, dst, map_x, map_y, matrix;
+  cv::Mat src, src2, dst, map_x, map_y, matrix;
   std::vector<cv::Mat> images;
   std::vector<std::vector<cv::Point>> contours;
   std::vector<cv::Vec4i> hierarchy;
@@ -90,7 +91,12 @@ struct ImageData {
       else
         throw std::invalid_argument("Unknown interpolation: " + method);
     }
-    if (op == "resize") {
+    if (op == "add" || op == "subtract" || op == "multiply" ||
+        op == "bitwise_and") {
+      src2 = cv::Mat::zeros(src.size(), src.type());
+    } else if (op == "flip") {
+      flip_code = static_cast<int>(params["flip_code"]);
+    } else if (op == "resize") {
       dsize = cv::Size(static_cast<int>(params["dsize"][0]),
                        static_cast<int>(params["dsize"][1]));
     } else if (op == "cvt_color") {
@@ -169,6 +175,31 @@ struct ImageData {
       dst.create(dsize, dst_type);
   }
 
+  void set_input(const void* data, int depth, const float* mx,
+                 const float* my, const void* second) {
+    if (!data || depth != src.depth())
+      throw std::invalid_argument("Input pointer/depth does not match workload");
+    if (src2.empty() != (second == nullptr))
+      throw std::invalid_argument("Second input does not match workload");
+    if ((mx == nullptr) != (my == nullptr) ||
+        (mx && op != "remap"))
+      throw std::invalid_argument("Unexpected remap inputs");
+    cv::Mat image(height, width, src.type(), const_cast<void*>(data));
+    image.copyTo(src);
+    if (second)
+      cv::Mat(height, width, src.type(), const_cast<void*>(second)).copyTo(src2);
+    const auto* bytes = static_cast<const unsigned char*>(data);
+    const auto image_bytes = image.total() * image.elemSize();
+    for (size_t i = 0; i < images.size(); ++i)
+      cv::Mat(height, width, image.type(),
+               const_cast<unsigned char*>(bytes + i * image_bytes))
+          .copyTo(images[i]);
+    if (mx) {
+      cv::Mat(height, width, CV_32F, const_cast<float*>(mx)).copyTo(map_x);
+      cv::Mat(height, width, CV_32F, const_cast<float*>(my)).copyTo(map_y);
+    }
+  }
+
   void generate(std::uint32_t seed = 991) {
     auto fill = [seed](cv::Mat& image, std::uint64_t offset) {
       const auto size = image.total() * image.channels();
@@ -208,6 +239,7 @@ struct ImageData {
       }
     };
     fill(src, 0);
+    if (!src2.empty()) fill(src2, src.total() * src.channels());
     if (op == "find_contours") {
       src.setTo(0);
       for (int gy = 0; gy < 8; ++gy)

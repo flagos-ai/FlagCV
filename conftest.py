@@ -20,7 +20,7 @@ OPERATORS = tuple(
             for directory in ("reference", "workloads")
             for path in (_ROOT / directory).glob("*.py")
             if not path.stem.startswith("_")
-            and path.stem not in ("image_cases", "opencv_cpu")
+            and path.stem != "image_cases"
         }
     )
 )
@@ -73,12 +73,6 @@ def pytest_addoption(parser):
     group.addoption("--record", choices=["none", "log", "json"], default="none")
     group.addoption("--output", type=Path)
     group.addoption("--base-data", type=Path)
-    group.addoption(
-        "--workload-set",
-        choices=("acceptance", "profiles"),
-        default="acceptance",
-        help="Image workload set, independent of baseline source",
-    )
     group.addoption(
         "--baseline", choices=("opencv-cuda", "none"), default="opencv-cuda"
     )

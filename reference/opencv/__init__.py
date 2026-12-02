@@ -28,6 +28,7 @@ def library(path):
                 ctypes.c_int,
                 ctypes.c_void_p,
                 ctypes.c_void_p,
+                ctypes.c_void_p,
             ],
         ),
         "copy_output": (
@@ -46,11 +47,11 @@ def library(path):
 class ImageReference:
     """Own the native reference buffers; callers own candidate buffers and streams."""
 
-    def __init__(self, case, source=None, maps=()):
+    def __init__(self, case, source=None, maps=(), second=None):
         path = os.environ.get(
             "FLAGCV_OPENCV_REFERENCE_LIBRARY",
             str(
-                Path(__file__).resolve().parents[1]
+                Path(__file__).resolve().parents[2]
                 / "build/reference/libflagcv_opencv_reference.so"
             ),
         )
@@ -62,13 +63,15 @@ class ImageReference:
             return
         host = source.detach().cpu().contiguous()
         host_maps = [m.detach().cpu().contiguous() for m in maps]
+        host_second = second.detach().cpu().contiguous() if second is not None else None
         try:
             self.check(
                 self.lib.flagcv_reference_set_input(
                     self.context,
                     host.data_ptr(),
                     DEPTHS[case["dtype"]],
-                    *([m.data_ptr() for m in host_maps] or [None, None])
+                    *([m.data_ptr() for m in host_maps] or [None, None]),
+                    host_second.data_ptr() if host_second is not None else None,
                 )
             )
         except Exception:
@@ -108,3 +111,47 @@ class ImageReference:
 
     def __exit__(self, *exc):
         self.close()
+
+
+def image_reference(src, dst, case, *extra):
+    import torch
+
+    maps = extra if case["op"] == "remap" else ()
+    with ImageReference(case, src, maps) as ref:
+        ref.run()
+        if case["op"] != "find_contours":
+            dst.copy_(ref.output(dst))
+        else:
+            summary = json.loads(ref.lib.flagcv_reference_summary(ref.context))
+            count, points = summary["contours"], summary["points"]
+            host_points = torch.empty((points, 2), dtype=torch.int32)
+            offsets = torch.empty(count + 1, dtype=torch.int32)
+            hierarchy = torch.empty((count, 4), dtype=torch.int32)
+            ref.check(
+                ref.lib.flagcv_reference_copy_contours(
+                    ref.context,
+                    host_points.data_ptr(),
+                    offsets.data_ptr(),
+                    hierarchy.data_ptr(),
+                    points,
+                    count,
+                )
+            )
+            dst.points[:points].copy_(host_points)
+            dst.offsets[: count + 1].copy_(offsets)
+            dst.hierarchy[:count].copy_(hierarchy)
+            dst.counts.copy_(torch.tensor([count, points, 0, 0], dtype=torch.int32))
+    return dst
+
+
+def reference(op_name, *args):
+    """Evaluate a pointwise/flip Python signature with OpenCV CPU."""
+    from workloads._inputs import pointwise_case
+
+    case, sources, dst = pointwise_case(op_name, args)
+    with ImageReference(
+        case, sources[0], second=sources[1] if len(sources) == 2 else None
+    ) as ref:
+        ref.run()
+        dst.copy_(ref.output(dst))
+    return dst

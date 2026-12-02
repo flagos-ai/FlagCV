@@ -3,9 +3,9 @@
 
 """OpenCV CPU checks for Python image tests and benchmark prechecks."""
 
-from reference.opencv_cpu import ImageReference
+from reference.opencv import ImageReference
 from tests.python.common.contours import compare_contours
-from workloads._image_inputs import make_case_inputs
+from workloads._image_inputs import case_tensors, make_case_inputs
 
 
 def compare_output(reference, dst):
@@ -33,13 +33,11 @@ def check_image(case, candidate, config, native_reference=None):
         config._evaluation.run_probe(candidate, build, config._evaluation.active)
         return
     args = build()
-    inputs = (args[0], *args[3:]) if case["op"] == "remap" else (args[0],)
+    source, dst, second, maps = case_tensors(case, args)
+    inputs = (source, *maps) if second is None else (source, second)
     snapshots = [value.clone() for value in inputs]
-    with ImageReference(
-        case, args[0], args[3:] if case["op"] == "remap" else ()
-    ) as ref:
+    with ImageReference(case, source, maps, second=second) as ref:
         ref.run()
-        dst = args[1]
         if isinstance(dst, torch.Tensor):
             if dst.is_floating_point():
                 dst.fill_(float("nan"))
@@ -52,6 +50,6 @@ def check_image(case, candidate, config, native_reference=None):
         if native_reference is not None:
             native_args = list(build())
             native_reference(*native_args)
-            compare_output(ref, native_args[1])
+            compare_output(ref, case_tensors(case, native_args)[1])
         for source, snapshot in zip(inputs, snapshots):
             assert torch.equal(source, snapshot), "Candidate changed an input"

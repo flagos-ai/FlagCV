@@ -15,14 +15,34 @@ pytest_plugins = ["pytester"]
 ROOT = Path(__file__).resolve().parents[3]
 
 
+BENCHMARK_SOURCE = """
+import pytest
+from benchmark.python.runner import run
+
+TIMING_CASES = [(shape, dtype, None)
+               for shape in ((64, 64), (480, 640), (1080, 1920), (2160, 3840))
+               for dtype in ("float32", "uint8")]
+def make_inputs(case, device):
+    raise AssertionError("Synthetic inputs must be supplied by the test")
+def describe(case):
+    shape, dtype, _ = case
+    return dtype, {"src": shape, "dst": shape}, {}
+@pytest.mark.add
+def test_add_benchmark(request, pytestconfig):
+    run(request, pytestconfig, op_name="add", cases=TIMING_CASES,
+        make_inputs=make_inputs, describe=describe)
+"""
+
+
 @pytest.fixture
 def suite(pytester, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(ROOT))
     monkeypatch.delenv("GEMS_VENDOR", raising=False)
     pytester.makeini("[pytest]\naddopts = --device cpu")
     reference_dir = pytester.mkdir("reference")
-    for name in ("__init__.py", "add.py"):
+    for name in ("__init__.py",):
         (reference_dir / name).write_text((ROOT / "reference" / name).read_text())
+    (reference_dir / "add.py").write_text("# Test-only operator discovery.\n")
     pytester.makeconftest(
         (ROOT / "conftest.py").read_text()
         + "\nfrom reference import _DEFAULT_REFERENCES\n"
@@ -80,23 +100,14 @@ def test_add_reports_shape_and_dtype(tmp_path, monkeypatch):
     )
     assert run.returncode == 0, run.stdout + run.stderr
     rows = json.loads(output.read_text())
-    expected = {
-        ((64, 64), "float32"),
-        ((64, 64), "uint8"),
-        ((480, 640), "float32"),
-        ((480, 640), "uint8"),
-        ((1080, 1920), "float32"),
-        ((1080, 1920), "uint8"),
-        ((2160, 3840), "float32"),
-        ((2160, 3840), "uint8"),
-        ((1, 3), "uint8"),
-    }
+    from workloads.image_cases import cases
+
+    expected = {item["case_id"]: item for item in cases("add")}
     assert len(rows) == len(expected)
-    assert {
-        (tuple(row["params"]["shape"]), row["params"]["dtype"]) for row in rows.values()
-    } == expected
+    assert {row["params"]["case"]["case_id"] for row in rows.values()} == set(expected)
     for row in rows.values():
-        assert isinstance(row["params"]["shape"], list)
+        case = row["params"]["case"]
+        assert case == expected[case["case_id"]]
         assert row["opname"] == ["add"]
         assert row["result"] == "passed"
 
@@ -127,6 +138,11 @@ def two_operators(suite):
     (reference_dir / "subtract.py").write_text(
         "def reference(value): return value - 1\n"
     )
+    with (suite.path / "conftest.py").open("a") as stream:
+        stream.write(
+            '\nfrom reference.subtract import reference as subtract_reference\n'
+            '_DEFAULT_REFERENCES["subtract"] = subtract_reference\n'
+        )
     suite.makepyfile(
         """
 import pytest
@@ -276,7 +292,7 @@ def test_benchmark_rejects_timer_that_bypasses_candidate(suite):
     directory = suite.path / "benchmark"
     directory.mkdir()
     (directory / "test_add_benchmark.py").write_text(
-        (ROOT / "benchmark/python/test_add_benchmark.py").read_text()
+        BENCHMARK_SOURCE
         + """
 import pytest
 from benchmark.python import runner as benchmark
@@ -301,7 +317,7 @@ def test_benchmark_reports_live_baseline_and_never_falls_back(suite, baseline):
     directory = suite.path / "benchmark"
     directory.mkdir()
     (directory / "test_add_benchmark.py").write_text(
-        (ROOT / "benchmark/python/test_add_benchmark.py").read_text()
+        BENCHMARK_SOURCE
         + """
 from pathlib import Path
 import sys
@@ -373,7 +389,7 @@ def test_profile_scope_excludes_warmup_and_cleans_up(suite, candidate_fails):
     benchmark = suite.path / "benchmark"
     benchmark.mkdir()
     (benchmark / "test_add_benchmark.py").write_text(
-        (ROOT / "benchmark/python/test_add_benchmark.py").read_text()
+        BENCHMARK_SOURCE
         + """
 import sys
 from types import SimpleNamespace
@@ -487,7 +503,7 @@ def dummy_benchmark(suite):
     directory = suite.path / "benchmark"
     directory.mkdir()
     (directory / "test_add_benchmark.py").write_text(
-        (ROOT / "benchmark/python/test_add_benchmark.py").read_text()
+        BENCHMARK_SOURCE
         + """
 import sys
 @pytest.fixture(autouse=True)

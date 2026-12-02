@@ -3,4 +3,6 @@
 
 #include "common/image_benchmark.hpp"
 
-int main() { return flagcv_test::benchmark_images("resize"); }
+int main(int argc, char** argv) {
+  return flagcv_test::benchmark_images("resize", argc, argv);
+}

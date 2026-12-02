@@ -68,7 +68,7 @@ def _prepare_baseline(op_name, args, vendor):
         pytest.fail(
             "OpenCV CUDA baseline requires NVIDIA; use --baseline none for timing only"
         )
-    from baseline.opencv_cuda import prepare
+    from baseline.opencv import prepare
 
     dst_index = 1 if op_name in ("bitwise_not", "flip") else 2
     baseline_args = list(args)
@@ -196,6 +196,7 @@ def run(
                 "dtype": f"torch.{dtype}",
                 "shape": {name: list(shape) for name, shape in shapes.items()},
                 "params": params,
+                **({"workload_id": case["case_id"]} if isinstance(case, dict) else {}),
             }
         )
     state = config._evaluation

@@ -10,32 +10,62 @@ import pytest
 
 from benchmark.python.cupti import kernel_spans
 from benchmark.result import comparison
-from workloads.image_cases import cases
+from workloads.image_cases import PROFILES, cases
 
 
-@pytest.mark.parametrize("workload_set", ["acceptance", "profiles"])
 @pytest.mark.parametrize("base_data", [None, "saved-baseline.json"])
+@pytest.mark.parametrize("op", tuple(PROFILES))
 def test_baseline_source_does_not_select_workloads(
-    monkeypatch, workload_set, base_data
+    monkeypatch, base_data, op
 ):
-    module = import_module("benchmark.python.test_threshold_benchmark")
+    module = import_module("benchmark.python.test_" + op + "_benchmark")
     from benchmark.python import image
 
-    workload = import_module("workloads.threshold")
     captured = {}
     monkeypatch.setattr(image, "run", lambda *args, **kwargs: captured.update(kwargs))
-    options = {"workload_set": workload_set, "base_data": base_data}
-    module.test_threshold_benchmark(
+    options = {"base_data": base_data}
+    getattr(module, "test_" + op + "_benchmark")(
         None, SimpleNamespace(getoption=options.__getitem__)
     )
-    expected = (
-        cases("threshold") if workload_set == "acceptance" else workload.TIMING_CASES
-    )
-    assert captured["cases"] == expected
-    assert captured["make_inputs"] is (
-        image.make_case_inputs if workload_set == "acceptance" else workload.make_inputs
-    )
+    assert captured["cases"] == cases(op)
+    assert captured["make_inputs"] is image.make_case_inputs
     assert captured["precheck"] is image.validate_image
+
+
+@pytest.mark.parametrize("op", tuple(PROFILES))
+def test_correctness_and_benchmark_use_the_same_cases(monkeypatch, op):
+    from benchmark.python import image
+
+    captured = {}
+    monkeypatch.setattr(image, "run", lambda *args, **kwargs: captured.update(kwargs))
+    image.run_image(None, SimpleNamespace(getoption=lambda _: "acceptance"), op)
+    module = import_module("tests.python.test_" + op)
+    function = getattr(module, "test_" + op)
+    parametrization = next(
+        m for m in function.pytestmark if m.name == "parametrize"
+    )
+    assert parametrization.args[0] == "case"
+    assert parametrization.args[1] == captured["cases"]
+    assert captured["cases"] == cases(op)
+
+
+def test_native_manifest_serializes_the_complete_shared_matrix(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    destination = tmp_path / "cases.jsonl"
+    subprocess.run(
+        [
+            sys.executable, "-m", "workloads.image_cases",
+            str(destination), "--json-lines",
+        ],
+        check=True,
+    )
+    native = [json.loads(line) for line in destination.read_text().splitlines()]
+    expected = [case for op in PROFILES for case in cases(op)]
+    assert native == expected
+    assert len(native) == len({case["case_id"] for case in native}) == 284
 
 
 @pytest.mark.parametrize("recorded", ["legacy", "cupti"])

@@ -6,7 +6,8 @@
 from copy import deepcopy
 from importlib import import_module
 
-from workloads._image_workload_utils import SHAPES
+from workloads._image_workload_utils import SHAPES, case as image_case
+from workloads._inputs import POINTWISE_OPS
 
 DEPTHS = {
     "uint8": 0,
@@ -19,6 +20,7 @@ DEPTHS = {
     "float16": 7,
 }
 PROFILES = {
+    **dict.fromkeys(POINTWISE_OPS, "array"),
     "resize": "linear_half",
     "cvt_color": "bgr2gray",
     "copy_make_border": "constant32",
@@ -36,6 +38,24 @@ COMMON_DEPTHS = ("uint8", "uint16", "int16", "float32", "float64")
 
 def cases(op):
     """Use one representative mode per depth, across the four shared image sizes."""
+    if op in POINTWISE_OPS:
+        dtypes = ("uint8",) if op.startswith("bitwise") else ("uint8", "float32")
+        modes = (0, 1, -1) if op == "flip" else (None,)
+        result = []
+        for dtype in dtypes:
+            for height, width in SHAPES:
+                for mode in modes:
+                    profile = f"flip{mode}" if mode is not None else "array"
+                    item = image_case(
+                        op, profile, (height, width), dtype, channels=1,
+                        **({"flip_code": mode} if mode is not None else {}),
+                    )
+                    item["case_id"] = f"{op}/{profile}/{height}x{width}/{dtype}"
+                    item["input_pattern"] = "xorshift32_seed991"
+                    result.append(item)
+        return tuple(result)
+    if op not in PROFILES:
+        raise ValueError(f"Unknown operator: {op}")
     supported = {
         "resize": tuple(DEPTHS),
         "copy_make_border": tuple(DEPTHS),

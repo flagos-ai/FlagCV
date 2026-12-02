@@ -3,6 +3,6 @@
 
 #include "common/image_benchmark.hpp"
 
-int main() {
-  return flagcv_test::benchmark_images("blob_from_images_with_params");
+int main(int argc, char** argv) {
+  return flagcv_test::benchmark_images("blob_from_images_with_params", argc, argv);
 }

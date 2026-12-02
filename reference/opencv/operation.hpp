@@ -13,7 +13,19 @@ struct Context : flagcv_workloads::ImageData {
     cv::setUseOptimized(true);
   }
   void run_cpu() {
-    if (op == "resize")
+    if (op == "add")
+      cv::add(src, src2, dst);
+    else if (op == "subtract")
+      cv::subtract(src, src2, dst);
+    else if (op == "multiply")
+      cv::multiply(src, src2, dst);
+    else if (op == "bitwise_and")
+      cv::bitwise_and(src, src2, dst);
+    else if (op == "bitwise_not")
+      cv::bitwise_not(src, dst);
+    else if (op == "flip")
+      cv::flip(src, dst, flip_code);
+    else if (op == "resize")
       cv::resize(src, dst, dsize, 0, 0, interpolation);
     else if (op == "cvt_color")
       cv::cvtColor(src, dst, color_code);

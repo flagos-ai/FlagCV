@@ -46,7 +46,7 @@ function(flagcv_image_fixture target)
   add_dependencies(${target} flagcv_image_cases)
 endfunction()
 
-foreach(op resize threshold cvt_color in_range copy_make_border gaussian_blur
+foreach(op add subtract multiply bitwise_and bitwise_not flip resize threshold cvt_color in_range copy_make_border gaussian_blur
     warp_affine warp_perspective remap blob_from_images_with_params find_contours)
   flagcv_add_test(${op})
   flagcv_image_fixture(test_${op})
@@ -61,6 +61,8 @@ endforeach()
 flagcv_add_test(scalar_parameters)
 flagcv_image_fixture(test_scalar_parameters)
 flagcv_add_test(image_limits)
+flagcv_add_test(pointwise_reference)
+flagcv_image_fixture(test_pointwise_reference)
 
 flagcv_add_test(launch_sequence)
 flagcv_image_fixture(test_launch_sequence)

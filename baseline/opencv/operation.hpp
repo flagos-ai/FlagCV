@@ -17,7 +17,7 @@
 namespace flagcv_baseline {
 struct Context : flagcv_workloads::ImageData {
   bool gpu = false;
-  cv::cuda::GpuMat gsrc, gdst, gmap_x, gmap_y;
+  cv::cuda::GpuMat gsrc, gsrc2, gdst, gmap_x, gmap_y;
   cv::Ptr<cv::cuda::Filter> gaussian;
   explicit Context(const char* text, int threads = 1) : ImageData(text) {
     cv::setNumThreads(threads);
@@ -45,6 +45,7 @@ struct Context : flagcv_workloads::ImageData {
       // errors propagate; they must never be mistaken for missing support.
       stream.waitForCompletion();
       gsrc.release();
+      gsrc2.release();
       gdst.release();
       gmap_x.release();
       gmap_y.release();
@@ -65,6 +66,7 @@ struct Context : flagcv_workloads::ImageData {
       throw std::invalid_argument("No matching public OpenCV CUDA API");
     cv::cuda::createContinuous(height, width, src.type(), gsrc);
     gsrc.upload(src);
+    if (!src2.empty()) gsrc2.upload(src2);
     cv::cuda::createContinuous(dst.rows, dst.cols, dst.type(), gdst);
     if (op == "remap") {
       gmap_x.upload(map_x);
@@ -76,8 +78,33 @@ struct Context : flagcv_workloads::ImageData {
           border_mode, border_mode);
     gpu = true;
   }
+
+  // The tensor benchmark owns these buffers; every invocation writes its dst.
+  void bind_cuda(void* first, void* second, void* output) {
+    if (op != "add" && op != "subtract" && op != "multiply" &&
+        op != "bitwise_and" && op != "bitwise_not" && op != "flip")
+      throw std::invalid_argument("External buffers require a pointwise/flip workload");
+    if (!gpu || !first || !output || src2.empty() != (second == nullptr))
+      throw std::invalid_argument("Invalid CUDA operand binding");
+    gsrc = cv::cuda::GpuMat(height, width, src.type(), first);
+    gsrc2 = second ? cv::cuda::GpuMat(height, width, src.type(), second)
+                  : cv::cuda::GpuMat();
+    gdst = cv::cuda::GpuMat(height, width, dst.type(), output);
+  }
   void run_cpu() {
-    if (op == "resize")
+    if (op == "add")
+      cv::add(src, src2, dst);
+    else if (op == "subtract")
+      cv::subtract(src, src2, dst);
+    else if (op == "multiply")
+      cv::multiply(src, src2, dst);
+    else if (op == "bitwise_and")
+      cv::bitwise_and(src, src2, dst);
+    else if (op == "bitwise_not")
+      cv::bitwise_not(src, dst);
+    else if (op == "flip")
+      cv::flip(src, dst, flip_code);
+    else if (op == "resize")
       cv::resize(src, dst, dsize, 0, 0, interpolation);
     else if (op == "cvt_color")
       cv::cvtColor(src, dst, color_code);
@@ -111,7 +138,20 @@ struct Context : flagcv_workloads::ImageData {
   void run_gpu(void* native_stream) {
     auto stream = cv::cuda::StreamAccessor::wrapStream(
         reinterpret_cast<cudaStream_t>(native_stream));
-    if (op == "resize")
+    auto* destination = gdst.data;
+    if (op == "add")
+      cv::cuda::add(gsrc, gsrc2, gdst, cv::noArray(), -1, stream);
+    else if (op == "subtract")
+      cv::cuda::subtract(gsrc, gsrc2, gdst, cv::noArray(), -1, stream);
+    else if (op == "multiply")
+      cv::cuda::multiply(gsrc, gsrc2, gdst, 1.0, -1, stream);
+    else if (op == "bitwise_and")
+      cv::cuda::bitwise_and(gsrc, gsrc2, gdst, cv::noArray(), stream);
+    else if (op == "bitwise_not")
+      cv::cuda::bitwise_not(gsrc, gdst, cv::noArray(), stream);
+    else if (op == "flip")
+      cv::cuda::flip(gsrc, gdst, flip_code, stream);
+    else if (op == "resize")
       cv::cuda::resize(gsrc, gdst, dsize, 0, 0, interpolation, stream);
     else if (op == "cvt_color")
       cv::cuda::cvtColor(gsrc, gdst, color_code, 0, stream);
@@ -136,6 +176,8 @@ struct Context : flagcv_workloads::ImageData {
       gaussian->apply(gsrc, gdst, stream);
     else
       throw std::invalid_argument("No CUDA API for operator: " + op);
+    if (gdst.data != destination)
+      throw std::runtime_error("OpenCV replaced the preallocated destination");
   }
 };
 }  // namespace flagcv_baseline

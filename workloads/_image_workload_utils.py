@@ -58,6 +58,8 @@ def describe(item):
     if item["op"] == "blob_from_images_with_params":
         src = (item["params"]["batch"], *src)
     shapes = {"src": src, "dst": output_shape(item)}
+    if item["op"] in ("add", "subtract", "multiply", "bitwise_and"):
+        shapes["src2"] = src
     if item["op"] == "find_contours":
         capacity = height * width * 4
         shapes.update(offsets=(capacity + 1,), hierarchy=(capacity, 4), counts=(4,))
@@ -86,6 +88,20 @@ def make_inputs(item, device):
     height, width = item["shape"]
     channels = item["channels"]
     params = item["params"]
+    from ._inputs import POINTWISE_OPS
+
+    if item["op"] in POINTWISE_OPS:
+        if channels != 1:
+            raise ValueError("The Python pointwise profiles require one channel")
+        src = torch.empty(
+            (height, width), dtype=getattr(torch, item["dtype"]), device=device
+        )
+        dst = torch.empty_like(src)
+        if item["op"] == "flip":
+            return src, dst, params["flip_code"]
+        if item["op"] == "bitwise_not":
+            return src, dst
+        return src, torch.empty_like(src), dst
     yy = torch.arange(height, dtype=torch.int32)[:, None, None]
     xx = torch.arange(width, dtype=torch.int32)[None, :, None]
     cc = torch.arange(channels, dtype=torch.int32)[None, None, :]

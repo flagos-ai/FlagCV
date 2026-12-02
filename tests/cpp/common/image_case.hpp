@@ -13,7 +13,7 @@
 #include <opencv2/core/cuda_stream_accessor.hpp>
 
 #include "contour_test.hpp"
-#include "reference/opencv_cpu/operation.hpp"
+#include "reference/opencv/operation.hpp"
 #include "src/runtime/json.hpp"
 
 namespace flagcv_test {
@@ -34,9 +34,22 @@ inline void candidate(flagcv_workloads::ImageData& ctx, flagcv::Handle& handle,
                       const cv::cuda::GpuMat& source,
                       const cv::cuda::GpuMat& map_x,
                       const cv::cuda::GpuMat& map_y,
-                      const cv::cuda::GpuMat& output, cudaStream_t stream) {
+                      const cv::cuda::GpuMat& output, cudaStream_t stream,
+                      const cv::cuda::GpuMat& second = cv::cuda::GpuMat()) {
   const auto src = view(source), dst = view(output);
-  if (ctx.op == "resize") {
+  if (ctx.op == "add") {
+    flagcv::add(handle, src, view(second), dst, stream);
+  } else if (ctx.op == "subtract") {
+    flagcv::subtract(handle, src, view(second), dst, stream);
+  } else if (ctx.op == "multiply") {
+    flagcv::multiply(handle, src, view(second), dst, stream);
+  } else if (ctx.op == "bitwise_and") {
+    flagcv::bitwise_and(handle, src, view(second), dst, stream);
+  } else if (ctx.op == "bitwise_not") {
+    flagcv::bitwise_not(handle, src, dst, stream);
+  } else if (ctx.op == "flip") {
+    flagcv::flip(handle, src, dst, ctx.flip_code, stream);
+  } else if (ctx.op == "resize") {
     flagcv::resize(handle, src, dst,
                    ctx.interpolation == cv::INTER_NEAREST
                        ? flagcv::Interpolation::kNearest
@@ -104,7 +117,7 @@ struct ImageCase {
   std::string text;
   flagcv::Handle& handle;
   cv::cuda::Stream stream;
-  cv::cuda::GpuMat source, output, map_x, map_y;
+  cv::cuda::GpuMat source, source2, output, map_x, map_y;
   cv::Mat input;
   std::unique_ptr<ContourBuffers> contours;
   std::string id;
@@ -119,6 +132,7 @@ struct ImageCase {
     if (!reference.images.empty()) cv::vconcat(reference.images, input);
     cv::cuda::createContinuous(input.rows, input.cols, input.type(), source);
     source.upload(input, stream);
+    if (!reference.src2.empty()) source2.upload(reference.src2, stream);
     if (reference.op == "remap") {
       cv::cuda::createContinuous(reference.height, reference.width, CV_32F,
                                  map_x);
@@ -157,7 +171,7 @@ struct ImageCase {
                            native_stream());
     else
       candidate(reference, handle, source, map_x, map_y, output,
-                native_stream());
+                native_stream(), source2);
   }
   void check() {
     cv::Mat observed_source;
@@ -166,6 +180,14 @@ struct ImageCase {
     if (std::memcmp(observed_source.data, input.data,
                     input.total() * input.elemSize()))
       throw std::runtime_error(id + ": source changed");
+    if (!source2.empty()) {
+      cv::Mat observed_second;
+      source2.download(observed_second, stream);
+      stream.waitForCompletion();
+      if (std::memcmp(observed_second.data, reference.src2.data,
+                       reference.src2.total() * reference.src2.elemSize()))
+        throw std::runtime_error(id + ": second source changed");
+    }
     if (contours) {
       compare_contours(*contours, reference.contours, reference.hierarchy, stream);
       return;

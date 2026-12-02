@@ -1,21 +1,13 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""List, probe and time the bitwise_and workloads."""
+"""Benchmark bitwise_and through the Python interface."""
 
 import pytest
 
-from benchmark.python.runner import run
-from workloads.bitwise_and import OP_NAME, TIMING_CASES, describe, make_inputs
+from benchmark.python.image import run_image
 
 
 @pytest.mark.bitwise_and
 def test_bitwise_and_benchmark(request, pytestconfig):
-    run(
-        request,
-        pytestconfig,
-        op_name=OP_NAME,
-        cases=TIMING_CASES,
-        make_inputs=make_inputs,
-        describe=describe,
-    )
+    run_image(request, pytestconfig, "bitwise_and")

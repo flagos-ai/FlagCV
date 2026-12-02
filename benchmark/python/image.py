@@ -6,10 +6,9 @@
 import math
 import statistics
 import time
-from importlib import import_module
 from pathlib import Path
 
-from reference.opencv_cpu import ImageReference
+from reference.opencv import ImageReference
 from benchmark.python.cupti import measure_many
 from benchmark.protocol import PROTOCOL
 from benchmark.result import comparison
@@ -18,17 +17,18 @@ from contextlib import nullcontext
 from tests.python.common.image_correctness import compare_output
 
 from workloads.image_cases import cases
-from workloads._image_inputs import make_case_inputs
+from workloads._image_inputs import case_tensors, make_case_inputs
+from workloads._image_workload_utils import describe
 from benchmark.python.runner import run
 
 
 def validate_image(case, candidate, args):
     """Check the candidate against OpenCV CPU before either baseline path."""
-    maps = args[3:] if case["op"] == "remap" else ()
-    with ImageReference(case, args[0], maps) as reference:
+    source, dst, second, maps = case_tensors(case, args)
+    with ImageReference(case, source, maps, second=second) as reference:
         reference.run()
         candidate(*args)
-        compare_output(reference, args[1])
+        compare_output(reference, dst)
 
 
 def time_image(config, case, candidate, args):
@@ -64,10 +64,13 @@ def time_image(config, case, candidate, args):
         raise ValueError("Image CUPTI timing requires --output to retain raw traces")
     traces = Path(output).with_suffix("") / case["case_id"]
     traces.mkdir(parents=True, exist_ok=True)
-    maps = args[3:] if case["op"] == "remap" else ()
+    source, _, second, maps = case_tensors(case, args)
     validate_image(case, candidate, args)
     enabled = config.getoption("baseline") != "none"
-    with ImageBaseline(case, args[0], maps) if enabled else nullcontext() as baseline:
+    context = (
+        ImageBaseline(case, source, maps, second=second) if enabled else nullcontext()
+    )
+    with context as baseline:
         selection = None
         if enabled:
             # Prepare and probe on the candidate device, outside all timing.
@@ -124,18 +127,14 @@ def time_image(config, case, candidate, args):
 
 
 def run_image(request, config, op_name):
-    """Wire one image operator into the shared runner without changing its cases
-    when a recorded baseline is selected.
-    """
-    workload = import_module("workloads." + op_name)
-    profiles = config.getoption("workload_set") == "profiles"
+    """Use the same cases and inputs as Python/C++ correctness and benchmarks."""
     run(
         request,
         config,
         op_name=op_name,
-        cases=workload.TIMING_CASES if profiles else cases(op_name),
-        make_inputs=workload.make_inputs if profiles else make_case_inputs,
-        describe=workload.describe,
+        cases=cases(op_name),
+        make_inputs=make_case_inputs,
+        describe=describe,
         baseline_tensor="src",
         timer=time_image,
         precheck=validate_image,

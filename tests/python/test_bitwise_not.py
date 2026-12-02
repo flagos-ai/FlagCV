@@ -1,39 +1,15 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Verify the single-channel OpenCV-compatible bitwise_not profile."""
-
-from functools import partial
+"""Validate bitwise_not against OpenCV CPU on the shared acceptance cases."""
 
 import pytest
 
-from tests.python.common.correctness import check
-from tests.python.common.tolerance import assert_exact
-from workloads.bitwise_not import CORRECTNESS_CASES, OP_NAME, case_id, make_inputs
-
-
-def _oracle(src):
-    import numpy as np
-
-    return np.bitwise_not(src)
+from tests.python.common.image_correctness import check_image
+from workloads.image_cases import cases
 
 
 @pytest.mark.bitwise_not
-@pytest.mark.parametrize(
-    ("shape", "dtype", "fixed_input"),
-    [pytest.param(*case, id=case_id(case)) for case in CORRECTNESS_CASES],
-)
-def test_bitwise_not(
-    shape, dtype, fixed_input, candidate, native_reference, pytestconfig
-):
-    case = (shape, dtype, fixed_input)
-    check(
-        OP_NAME,
-        partial(make_inputs, case),
-        candidate,
-        native_reference,
-        pytestconfig,
-        _oracle,
-        source_count=1,
-        assert_output=assert_exact,
-    )
+@pytest.mark.parametrize("case", cases("bitwise_not"), ids=lambda case: case["case_id"])
+def test_bitwise_not(case, candidate, pytestconfig, native_reference):
+    check_image(case, candidate, pytestconfig, native_reference)
