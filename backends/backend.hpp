@@ -87,6 +87,28 @@ typedef struct FlagcvBackendV2 {
 /* Exported by every plugin under the name FLAGCV_BACKEND_ENTRY. */
 typedef const FlagcvBackendV2* (*FlagcvBackendEntry)(void);
 
+/* Optional extension. Existing V2 plugins need not implement graphs. */
+#define FLAGCV_GRAPH_ENTRY "flagcv_backend_graph_v1"
+typedef struct FlagcvKernelCall {
+  void* kernel;
+  unsigned int grid[3];
+  unsigned int block_threads;
+  unsigned int shared_bytes;
+  void** args;
+  const unsigned int* kinds;
+  unsigned int num_args;
+} FlagcvKernelCall;
+
+typedef struct FlagcvGraphV1 {
+  int version;
+  /* Copy a sequence of dependent kernel calls into an executable graph. */
+  int (*create)(void* context, const FlagcvKernelCall* calls, size_t count,
+                void** graph);
+  int (*launch)(void* context, void* graph, void* stream);
+  void (*destroy)(void* context, void* graph);
+} FlagcvGraphV1;
+typedef const FlagcvGraphV1* (*FlagcvGraphEntry)(void);
+
 #ifdef __cplusplus
 }
 #endif

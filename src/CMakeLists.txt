@@ -1,12 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+
 # Operator sources are added here as they land: one file per family under
 # core/ or imgproc/, plus its lowering under lowering/.
 add_library(flagcv
   core/arithmetic.cpp
   core/bitwise.cpp
+  core/copy_make_border.cpp
   core/flip.cpp
+  core/in_range.cpp
   image/gpumat.cpp
+  imgproc/blob.cpp
+  imgproc/cvt_color.cpp
+  imgproc/find_contours.cpp
+  imgproc/gaussian_blur.cpp
+  imgproc/geometry.cpp
+  imgproc/resize.cpp
+  imgproc/threshold.cpp
+  lowering/blob.cpp
+  lowering/copy_make_border.cpp
+  lowering/cvt_color.cpp
+  lowering/find_contours.cpp
   lowering/flip.cpp
+  lowering/gaussian_blur.cpp
+  lowering/geometry.cpp
+  lowering/in_range.cpp
   lowering/pointwise.cpp
+  lowering/resize.cpp
+  lowering/threshold.cpp
   runtime/compiler_client.cpp
   runtime/json.cpp
   runtime/paths.cpp

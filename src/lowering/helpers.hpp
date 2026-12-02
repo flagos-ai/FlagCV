@@ -3,16 +3,39 @@
 #ifndef FLAGCV_SRC_LOWERING_HELPERS_HPP_
 #define FLAGCV_SRC_LOWERING_HELPERS_HPP_
 
-#include <flagcv/gpumat.hpp>
-
-#include "src/image/types.hpp"
-
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <flagcv/gpumat.hpp>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "src/image/types.hpp"
+
 namespace flagcv {
+
+// Round constant borders before interpolation or blob normalization.
+inline double border_scalar(double value, Depth depth) {
+  if (!is_integer(depth)) return value;
+  value = std::nearbyint(value);
+  switch (depth) {
+    case Depth::k8U:
+      return std::clamp(value, 0.0, 255.0);
+    case Depth::k8S:
+      return std::clamp(value, -128.0, 127.0);
+    case Depth::k16U:
+      return std::clamp(value, 0.0, 65535.0);
+    case Depth::k16S:
+      return std::clamp(value, -32768.0, 32767.0);
+    case Depth::k32S:
+      return std::clamp(value, double(std::numeric_limits<int>::min()),
+                        double(std::numeric_limits<int>::max()));
+    default:
+      return value;
+  }
+}
 
 /*
  * Builds the internal spec, converting the byte pitch to an element stride.
@@ -62,13 +85,20 @@ inline bool images_overlap(const GpuMat& a, const GpuMat& b) {
     const U row_bytes = static_cast<U>(image.width()) *
                         static_cast<U>(image.channels()) *
                         depth_size(image.depth());
-    const U last_row = static_cast<U>(image.height() - 1) *
-                       static_cast<U>(image.row_pitch());
+    const U last_row =
+        static_cast<U>(image.height() - 1) * static_cast<U>(image.row_pitch());
     return std::make_pair(begin, begin + last_row + row_bytes);
   };
   const auto ra = range(a);
   const auto rb = range(b);
   return ra.first < rb.second && rb.first < ra.second;
+}
+
+inline void require_dense(const ImageSpec& image) {
+  if (image.channels > 4 ||
+      image.row_stride != std::int64_t{image.width} * image.channels)
+    throw std::invalid_argument(
+        "operation requires tightly packed 1-4 channel images");
 }
 
 inline void require_same_layout(const ImageSpec& a, const ImageSpec& b) {

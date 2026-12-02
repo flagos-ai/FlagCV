@@ -78,6 +78,9 @@ def registry_sources(backend):
         sources.append(registry)
         for entry in json.loads(registry.read_text())["kernels"]:
             sources.append(registry.parent / entry["source"])
+            sources.extend(
+                registry.parent / path for path in entry.get("dependencies", [])
+            )
     return sources
 
 
@@ -129,7 +132,9 @@ def _check_arguments(fn, request, tuning):
         )
 
 
-def compile_kernel(request, tuning, num_warps, grid, num_stages=1):
+def compile_kernel(
+    request, tuning, num_warps, grid, num_stages=1, enable_fp_fusion=True
+):
     """Compile the requested kernel and write its binary into the FlagCV cache.
 
     `tuning` holds the provider's constexpr choices (block sizes); `grid` is the
@@ -149,7 +154,7 @@ def compile_kernel(request, tuning, num_warps, grid, num_stages=1):
         if param["type"] == "constexpr":
             signature[param["name"]] = "constexpr"
             constexprs[param["name"]] = param["value"]
-        elif param["type"] in ("i32", "i64"):
+        elif param["type"] in ("i32", "i64", "fp64"):
             signature[param["name"]] = param["type"]
             if param.get("div16"):
                 attrs[(len(request["images"]) + offset,)] = [["tt.divisibility", 16]]
@@ -161,7 +166,13 @@ def compile_kernel(request, tuning, num_warps, grid, num_stages=1):
 
     target = parse_target(request["target"])
     backend = triton.compiler.make_backend(target)
-    options = backend.parse_options({"num_warps": num_warps, "num_stages": num_stages})
+    options = backend.parse_options(
+        {
+            "num_warps": num_warps,
+            "num_stages": num_stages,
+            "enable_fp_fusion": enable_fp_fusion,
+        }
+    )
     # Deliberately no fn.create_binder(): it probes the active driver, which
     # imports torch and initialises a device. ASTSource compilation does not
     # need it, and the explicit target keeps this process device-free.

@@ -7,9 +7,8 @@
 #include <flagcv/handle.hpp>
 
 /*
- * Per-element arithmetic and logic, comparison, reduction, channel handling.
- * Mirrors opencv2/core.hpp, so a declaration added here keeps the OpenCV name
- * and argument order.
+ * Per-element arithmetic and logic, range masks, flips and border extension.
+ * Interfaces follow OpenCV names and the calling convention below.
  *
  * Signature convention:
  *
@@ -25,6 +24,19 @@
  * src/lowering/, never in the entry point. See docs/operator-development.md.
  */
 namespace flagcv {
+
+/* Inclusive per-channel bounds. Tightly packed 1-4 channel input, 8U C1 output.
+ * Input supports every depth except 16F and at most INT32_MAX channel values.
+ * Source and destination are disjoint.
+ */
+void inRange(Handle& handle, const GpuMat& src, Scalar lower, Scalar upper,
+             const GpuMat& dst, Stream stream = nullptr);
+
+/* Preallocated tightly packed output, same depth and channels as input.
+ * Constant and reflect101 borders, disjoint source and destination. */
+void copyMakeBorder(Handle& handle, const GpuMat& src, const GpuMat& dst,
+                    int top, int bottom, int left, int right, Border border,
+                    Scalar value = {}, Stream stream = nullptr);
 
 /*
  * Array-array profiles matching the Python evaluation operators: arithmetic
