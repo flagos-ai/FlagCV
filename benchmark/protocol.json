@@ -1,0 +1,12 @@
+{
+  "method": "cupti_kernel_span",
+  "warmup": 20,
+  "samples": 3,
+  "iterations": 64,
+  "cache_bytes": 268435456,
+  "aggregation": "median_of_sample_means",
+  "stream": "non_default",
+  "synchronize_each_invocation": true,
+  "cpu_warmup_ms": 20,
+  "cpu_sample_ms": 50
+}

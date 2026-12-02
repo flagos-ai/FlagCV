@@ -72,6 +72,13 @@ def pytest_addoption(parser):
     group.addoption("--case-id", action="append", default=[])
     group.addoption("--record", choices=["none", "log", "json"], default="none")
     group.addoption("--output", type=Path)
+    group.addoption("--base-data", type=Path)
+    group.addoption(
+        "--workload-set",
+        choices=("acceptance", "profiles"),
+        default="acceptance",
+        help="Image workload set, independent of baseline source",
+    )
     group.addoption(
         "--baseline", choices=("opencv-cuda", "none"), default="opencv-cuda"
     )

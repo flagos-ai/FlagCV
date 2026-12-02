@@ -24,6 +24,8 @@ find_package(OpenCV 4.12 REQUIRED COMPONENTS
 
 add_subdirectory("${PROJECT_SOURCE_DIR}/reference"
   "${PROJECT_BINARY_DIR}/reference")
+add_subdirectory("${PROJECT_SOURCE_DIR}/baseline"
+  "${PROJECT_BINARY_DIR}/baseline")
 
 # Regenerate the C++ manifest whenever the shared Python workloads change.
 set(image_cases "${CMAKE_CURRENT_BINARY_DIR}/image_cases.jsonl")
@@ -48,6 +50,12 @@ foreach(op resize threshold cvt_color in_range copy_make_border gaussian_blur
     warp_affine warp_perspective remap blob_from_images_with_params find_contours)
   flagcv_add_test(${op})
   flagcv_image_fixture(test_${op})
+  add_executable(benchmark_${op}
+    "${PROJECT_SOURCE_DIR}/benchmark/cpp/test_${op}_benchmark.cpp")
+  flagcv_image_fixture(benchmark_${op})
+  target_compile_definitions(benchmark_${op} PRIVATE
+    FLAGCV_BENCHMARK_PROTOCOL="${PROJECT_SOURCE_DIR}/benchmark/protocol.json")
+  flagcv_enable_warnings(benchmark_${op})
 endforeach()
 
 flagcv_add_test(scalar_parameters)
@@ -62,3 +70,7 @@ flagcv_add_test(perspective_parameters)
 flagcv_image_fixture(test_perspective_parameters)
 flagcv_add_test(image_alignment)
 flagcv_image_fixture(test_image_alignment)
+
+# Selection validates actual CPU/CUDA calls without any timing or profiler.
+flagcv_add_test(baseline_selection)
+flagcv_image_fixture(test_baseline_selection)

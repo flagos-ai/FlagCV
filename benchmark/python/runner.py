@@ -1,9 +1,11 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Run, list and profile FlagCV benchmarks."""
+"""Workload selection, candidate dispatch and result recording for Python benchmarks."""
 
+import json
 import math
+from pathlib import Path
 from contextlib import nullcontext
 from functools import partial
 from statistics import median
@@ -11,6 +13,11 @@ from statistics import median
 import pytest
 
 from conftest import emit
+from baseline.recorded import (
+    BASELINE_SCHEMA,
+    baseline_record,
+    lookup_baseline,
+)
 
 
 def _measure_ms(candidate, args):
@@ -165,7 +172,18 @@ def _time_case(config, op_name, candidate, args):
             baseline.close()
 
 
-def run(request, config, *, op_name, cases, make_inputs, describe):
+def run(
+    request,
+    config,
+    *,
+    op_name,
+    cases,
+    make_inputs,
+    describe,
+    baseline_tensor=None,
+    timer=None,
+    precheck=None,
+):
     """Run operator-owned cases using their input builder and metadata."""
     cases = tuple(cases)
     rows = []
@@ -206,6 +224,36 @@ def run(request, config, *, op_name, cases, make_inputs, describe):
         )
     candidate = request.getfixturevalue("candidate")
     device = config.getoption("device")
+    baseline_path = config.getoption("base_data")
+    if baseline_path and baseline_tensor is None:
+        baseline_tensor = next(iter(rows[0]["shape"])) if rows else None
+    baseline = (
+        json.loads(baseline_path.read_text())
+        if baseline_path
+        and candidate.source != "dummy"
+        and not config.getoption("profile_only")
+        else None
+    )
+    cupti = baseline is not None and baseline.get("schema_version") == BASELINE_SCHEMA
+    if cupti:
+        from benchmark.python.cupti import PROTOCOL, device_identity, measure
+
+        if baseline.get("candidate_timing") != PROTOCOL:
+            raise pytest.UsageError(
+                "Baseline timing protocol does not match CUPTI benchmark protocol"
+            )
+        if baseline.get("device") != device_identity(device):
+            raise pytest.UsageError(
+                "Baseline GPU differs from the current GPU; recollect the baseline"
+            )
+        output = config.getoption("output")
+        if output is None:
+            raise pytest.UsageError(
+                "CUPTI baseline comparison requires --output to retain timing traces"
+            )
+        trace_directory = (
+            Path(output).with_suffix("").with_name(Path(output).stem + "_traces")
+        )
     workloads = [
         (case, row)
         for case, row in zip(cases, rows)
@@ -224,14 +272,84 @@ def run(request, config, *, op_name, cases, make_inputs, describe):
             continue
 
         args = build()
-        timing = _time_case(config, op_name, candidate, args)
-        result = {
-            "case_id": case_id,
-            "shape_detail": row["shape"],
-            "params": row["params"],
-            "candidate_source": candidate.source,
-            **timing,
-        }
+        if timer is not None and baseline_path is None:
+            timing = timer(config, case, candidate, args)
+            result = {
+                "case_id": case_id,
+                "shape_detail": row["shape"],
+                "params": row["params"],
+                "candidate_source": candidate.source,
+                **timing,
+            }
+        elif baseline_tensor is None:
+            timing = _time_case(config, op_name, candidate, args)
+            result = {
+                "case_id": case_id,
+                "shape_detail": row["shape"],
+                "params": row["params"],
+                "candidate_source": candidate.source,
+                **timing,
+            }
+        else:
+            if precheck is not None:
+                precheck(case, candidate, args)
+            else:
+                _validate_outputs(op_name, candidate, args, None, None)
+            before = state.calls
+            timing = None
+            if cupti:
+                timing = measure(
+                    lambda: candidate(*args),
+                    args[0].device,
+                    trace_directory / f"{op_name}_{row['ordinal']}.trace.json.gz",
+                )
+                latency = timing["T_us"] / 1000
+            else:
+                latency = _measure_ms(candidate, args)
+            assert state.calls > before, "Candidate timer did not execute the candidate"
+            assert math.isfinite(latency) and latency > 0
+            state.timings += 1
+            base_latency_ms = None
+            miss_reason = None
+            if baseline is not None:
+                match_shape = row["shape"][baseline_tensor]
+                base_us, miss_reason = lookup_baseline(
+                    baseline, op_name, match_shape, row
+                )
+                if base_us is not None:
+                    base_latency_ms = base_us / 1000
+                if cupti and miss_reason:
+                    pytest.fail(f"Baseline does not cover {case_id}: {miss_reason}")
+            result = {
+                "case_id": case_id,
+                "shape_detail": row["shape"],
+                "params": row["params"],
+                "latency": latency,
+                "candidate_source": candidate.source,
+                "base_latency_ms": base_latency_ms,
+                "base_raw_speedup": (
+                    base_latency_ms / latency if base_latency_ms is not None else None
+                ),
+                "compared_speedup": base_latency_ms / latency if cupti else None,
+                "base_miss_reason": miss_reason,
+                "accuracy_checked": True,
+            }
+            if cupti:
+                record = baseline_record(
+                    baseline, op_name, row["shape"][baseline_tensor], row
+                )
+                result.update(
+                    timing_method="cupti_kernel_span",
+                    timing=timing,
+                    baseline_file=str(baseline_path),
+                    native_api=record["native_api"],
+                    native_backend=record["native_backend"],
+                )
+                print(
+                    f"\n{op_name} {row['params'].get('profile', row['ordinal'])} "
+                    f"{row['shape'][baseline_tensor]}: OpenCV {base_us:.4f} us, "
+                    f"Triton {timing['T_us']:.4f} us, {result['compared_speedup']:.4f}x"
+                )
         by_dtype.setdefault(row["dtype"], []).append(result)
 
     if candidate.source == "dummy":
