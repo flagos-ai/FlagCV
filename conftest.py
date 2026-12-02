@@ -15,9 +15,13 @@ from runtime import resolve_device
 _ROOT = Path(__file__).resolve().parent
 OPERATORS = tuple(
     sorted(
-        path.stem
-        for path in (_ROOT / "reference").glob("*.py")
-        if not path.stem.startswith("_")
+        {
+            path.stem
+            for directory in ("reference", "workloads")
+            for path in (_ROOT / directory).glob("*.py")
+            if not path.stem.startswith("_")
+            and path.stem not in ("image_cases", "opencv_cpu")
+        }
     )
 )
 

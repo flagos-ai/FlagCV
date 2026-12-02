@@ -17,6 +17,11 @@ def get_reference(op_name, device):
     if reference is None:
         reference = _DEFAULT_REFERENCES.get(op_name)
     if reference is None:
+        from workloads.image_cases import PROFILES
+
+        if op_name in PROFILES:
+            from ._image import reference
+    if reference is None:
         module_name = f"{__name__}.{op_name}"
         try:
             module = import_module(module_name)
