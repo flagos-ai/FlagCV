@@ -2,9 +2,29 @@
 
 #include <flagcv/core.hpp>
 
+#include <stdexcept>
+
 #include "src/runtime/runtime.hpp"
 
 namespace flagcv {
+namespace {
+
+bool matches_opencv_depth(Depth depth, int dtype) {
+  switch (depth) {
+    case Depth::k8U:
+      return dtype == 0;  // CV_8U
+    case Depth::k16U:
+      return dtype == 2;  // CV_16U
+    case Depth::k32F:
+      return dtype == 5;  // CV_32F
+    case Depth::k16F:
+      return dtype == 7;  // CV_16F
+    default:
+      return false;
+  }
+}
+
+}  // namespace
 
 void add(Handle& handle, const GpuMat& src1, const GpuMat& src2,
          const GpuMat& dst, Stream stream) {
@@ -31,12 +51,11 @@ void subtract(Handle& handle, const GpuMat& src1, const GpuMat& src2,
 }
 
 void multiply(Handle& handle, const GpuMat& src1, const GpuMat& src2,
-              const GpuMat& dst, Stream stream) {
-  multiply(handle, src1, src2, dst, 1.0, stream);
-}
-
-void multiply(Handle& handle, const GpuMat& src1, const GpuMat& src2,
-              const GpuMat& dst, double scale, Stream stream) {
+              const GpuMat& dst, double scale, int dtype, Stream stream) {
+  if (dtype != -1 && !matches_opencv_depth(dst.depth(), dtype)) {
+    throw std::invalid_argument(
+        "multiply dtype must be -1 or match the destination OpenCV depth");
+  }
   launch_pointwise(handle, src1, src2, dst, nullptr, PointwiseMode::kMultiply,
                    stream, scale);
 }
@@ -62,13 +81,8 @@ void subtract(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
 }
 
 void multiply(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
-              Stream stream) {
-  multiply(detail::currentHandle(), src1, src2, dst, stream);
-}
-
-void multiply(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
-              double scale, Stream stream) {
-  multiply(detail::currentHandle(), src1, src2, dst, scale, stream);
+              double scale, int dtype, Stream stream) {
+  multiply(detail::currentHandle(), src1, src2, dst, scale, dtype, stream);
 }
 
 }  // namespace flagcv

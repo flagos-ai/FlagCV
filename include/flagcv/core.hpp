@@ -44,11 +44,13 @@ void subtract(Handle& handle, const GpuMat& src1, const GpuMat& src2,
 void subtract(Handle& handle, const GpuMat& src1, const GpuMat& src2,
               const GpuMat& dst, const GpuMat& mask, Stream stream = nullptr);
 
+/*
+ * Uses OpenCV CUDA's scale, dtype, stream order. dtype is -1 or the OpenCV
+ * depth code matching the operands. Finite non-unit scale is supported for 32F.
+ */
 void multiply(Handle& handle, const GpuMat& src1, const GpuMat& src2,
-              const GpuMat& dst, Stream stream = nullptr);
-/* Explicit finite scale is supported for 32F. Other depths use unit scale. */
-void multiply(Handle& handle, const GpuMat& src1, const GpuMat& src2,
-              const GpuMat& dst, double scale, Stream stream = nullptr);
+              const GpuMat& dst, double scale = 1.0, int dtype = -1,
+              Stream stream = nullptr);
 
 void bitwise_and(Handle& handle, const GpuMat& src1, const GpuMat& src2,
                  const GpuMat& dst, Stream stream = nullptr);
@@ -85,9 +87,7 @@ void subtract(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
 void subtract(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
               const GpuMat& mask, Stream stream = nullptr);
 void multiply(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
-              Stream stream = nullptr);
-void multiply(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
-              double scale, Stream stream = nullptr);
+              double scale = 1.0, int dtype = -1, Stream stream = nullptr);
 void bitwise_and(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
                  Stream stream = nullptr);
 void bitwise_and(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,

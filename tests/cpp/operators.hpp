@@ -47,8 +47,7 @@ inline void call(Op op, flagcv::Handle& handle, const flagcv::GpuMat& a,
       else flagcv::subtract(handle, a, b, dst, mask, stream);
       break;
     case Op::multiply:
-      if (scale == 1.0) flagcv::multiply(handle, a, b, dst, stream);
-      else flagcv::multiply(handle, a, b, dst, scale, stream);
+      flagcv::multiply(handle, a, b, dst, scale, -1, stream);
       break;
     case Op::bitwise_and:
       if (mask.empty()) flagcv::bitwise_and(handle, a, b, dst, stream);

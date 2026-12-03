@@ -15,9 +15,17 @@ or launch.
 The listed operators accept exact source/destination aliasing and disjoint views.
 Lowering rejects partial pixel overlap. Add, subtract, AND and NOT accept an
 8U single-channel mask and preserve existing destination pixels wherever it
-is zero; initialize the destination before a masked call. Multiply defaults to
-scale 1; only 32F accepts a finite non-unit scale representable within the 32F range.
-See the [operator inventory](operators.md) for the supported depth/channel matrix.
+is zero; initialize the destination before a masked call. See the
+[operator inventory](operators.md) for the supported depth/channel matrix.
+
+Both C++ forms follow the OpenCV CUDA argument order.
+`multiply(src1, src2, dst, scale = 1.0, dtype = -1, stream = nullptr)`.
+`dtype=-1` uses the input depth. An explicit OpenCV depth code must match the
+operands because FlagCV currently supports only same-depth multiplication.
+Only 32F accepts a finite non-unit scale representable within the 32F range.
+
+A zero after `dst` is a scale of zero. To pass a stream for unit-scale
+multiplication, use `multiply(src1, src2, dst, 1.0, -1, stream)`.
 
 Calls enqueue on the supplied native stream (default `nullptr`). The caller
 owns the stream and buffers in a compatible device context and synchronizes

@@ -148,6 +148,28 @@ void convenience(const std::filesystem::path& directory) {
           std::count(events.begin(), events.end(), "destroy 1") == 2,
           "device selection did not create and release exactly one handle per thread and key");
 }
+
+void multiply_arguments() {
+  constexpr int cv_32f = 5;
+  std::array<float, 32> src{}, dst{};
+  const flagcv::GpuMat a(src.data(), 16, 2, flagcv::Depth::k32F, 1);
+  const flagcv::GpuMat out(dst.data(), 16, 2, flagcv::Depth::k32F, 1);
+  int fake_stream = 0;
+  flagcv::Handle handle("testfixture", 0);
+  flagcv::multiply(handle, a, a, out);
+  flagcv::multiply(handle, a, a, out, 0);
+  flagcv::multiply(handle, a, a, out, 0.5, cv_32f, &fake_stream);
+
+  flagcv::setDevice("testfixture", 0);
+  flagcv::multiply(a, a, out, 0);
+
+  try {
+    flagcv::multiply(handle, a, a, out, 1.0, 0);  // CV_8U
+  } catch (const std::invalid_argument&) {
+    return;
+  }
+  throw std::runtime_error("multiply accepted an incompatible output depth");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -163,6 +185,7 @@ int main(int argc, char** argv) {
     require(argc == 2, "expected fixture directory");
     exercise(argv[1]);
     convenience(argv[1]);
+    multiply_arguments();
     return 0;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
