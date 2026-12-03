@@ -7,6 +7,8 @@ from collections import Counter
 from importlib import import_module
 from pathlib import Path
 
+from workloads import extended
+
 OPERATORS = ("add", "subtract", "multiply", "bitwise_and", "bitwise_not", "flip")
 VGA = (480, 640)
 FHD = (1080, 1920)
@@ -35,13 +37,14 @@ def shape_key(config):
 
 
 def python_case(op, dtype, shapes, params):
+    strides = params["row_stride"] if "row_stride" in params else {
+        name: shape[1] * params["channels"] for name, shape in shapes.items()
+    }
     return {
         "op_name": op, "variant": params.get("variant", f"{op}_masked" if params["mask"] else op),
         "dtype": dtype.removeprefix("torch."),
         "shapes": {name: list(shape) for name, shape in shapes.items()},
-        "row_stride": params.get("row_stride", {
-            name: shape[1] * params["channels"] for name, shape in shapes.items()
-        }),
+        "row_stride": strides,
         "layout": params.get("layout", "packed" if params["contiguous"] else "pitched"),
         "params": params, "alias": params.get("alias"),
         "output": params.get("output", "preallocated"),
@@ -50,10 +53,14 @@ def python_case(op, dtype, shapes, params):
 
 
 def python_cases(op):
-    module = import_module(f"workloads.{op}")
+    if op in extended.EXTENDED:
+        describe, cases = extended.describe, extended.cases(op)
+    else:
+        module = import_module(f"workloads.{op}")
+        describe, cases = module.describe, module.TIMING_CASES
     node = f"benchmark/test_{op}_benchmark.py::test_{op}_benchmark"
-    for ordinal, binding in enumerate(module.TIMING_CASES):
-        dtype, shapes, params = module.describe(binding)
+    for ordinal, binding in enumerate(cases):
+        dtype, shapes, params = describe(binding)
         config = python_case(op, dtype, shapes, params)
         yield binding, {
             "case_id": case_id(config), "legacy_case_id": f"{node}::core::{dtype}::{ordinal}",

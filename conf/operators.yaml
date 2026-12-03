@@ -35,3 +35,21 @@ ops:
     labels: [unary, spatial]
     kind: spatial
     stages: [{stable: "0.1.0"}]
+  - id: inRange
+    description: Compare inclusive channel bounds and produce a binary image
+    for: [vision]
+    labels: [unary, pointwise]
+    kind: pointwise
+    stages: [{beta: "0.1.0"}]
+  - id: findContours
+    description: Trace binary image contours and their hierarchy
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    stages: [{beta: "0.1.0"}]
+  - id: blobFromImagesWithParams
+    description: Resize, pad and normalize an image batch into NCHW
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    stages: [{beta: "0.1.0"}]

@@ -1,6 +1,7 @@
 # C++ operator interfaces
 
-The C++ API is declared in [core.hpp](../include/flagcv/core.hpp) and exported through
+The C++ API is declared in [core.hpp](../include/flagcv/core.hpp) and
+[imgproc.hpp](../include/flagcv/imgproc.hpp), and exported through
 `<flagcv/flagcv.hpp>`. See the declarations for each operator's argument order,
 layout requirements and numerical semantics.
 
@@ -58,6 +59,48 @@ selection is required before convenience calls. The thread retains a Handle
 and its loaded modules for each selected pair until thread exit. Complete work
 before that exit (or before destroying an explicit Handle), then release the
 stream and buffers yourself.
+
+## Prepared Imgproc and border operations
+
+All nine operators support explicit Handles and convenience calls. Outputs
+are preallocated. The image views, prepared device tables, maps and writable
+scratch must stay valid through stream completion. Upload prepared tables
+before the first use and keep them immutable while any kernel uses them.
+
+- `resize` and `resizeBatch` use `ResizePlan`. The plan determines the output
+  size. The batch overload takes independent byte pitches between images.
+- `cvtColorOutput` gives the size and channel count for allocation.
+  `cvtColorTableKind` and `cvtColorTableData` identify the required table
+  payload. Use empty workspace for a table-free route.
+- `warpAffine` and `warpPerspective` take row-major matrices and default to
+  forward mapping. `remap` documents the supported map formats. Initialize
+  the destination for transparent borders.
+- `copyMakeBorder` treats the source as an isolated view unless the call
+  supplies a matching `BorderParent`.
+- `GaussianBlur` and `filter2D` use prepared coefficient tables. The two-pass
+  Gaussian overload takes a separate intermediate image.
+- `threshold` returns a host-derived value in fixed modes. `thresholdAuto`
+  leaves its selected value in device scratch. `thresholdAutoHost` waits
+  for the supplied stream and copies the selected value to the host.
+
+See the declarations for per-operator overlap, layout and rejection rules.
+
+## Masks, contours and batched preprocessing
+
+`inRange` writes an 8U mask. A pixel passes when all its channels fall within
+their inclusive lower and upper bounds.
+
+`findContours` accepts a binary 8U C1 image and a caller-owned workspace of
+`contourWorkspaceSize(width, height)` bytes. Use a distinct, at least 8-byte
+aligned device allocation. For a source of `width * height` pixels, reserve
+`4 * width * height` point pairs and hierarchy quadruples, the same number plus
+one of offsets, and four counts. After stream completion, the first two counts
+give the valid contour and point prefixes. The caller owns all buffers.
+
+`blobFromImagesWithParams` views a dense NHWC batch as a C3 image whose height
+is batch size times the input height. The caller allocates the FP32 NCHW output
+as a dense C1 view with `batch * 3 * output_height` rows. Preprocessing applies
+linear resize, optional letterboxing and channel swap, then normalization.
 
 ## Call path
 

@@ -4,7 +4,7 @@ import json
 import math
 from functools import lru_cache
 from pathlib import Path
-from statistics import fmean
+from statistics import fmean, median
 
 from helpers.kernel_diagnostics import kernel_diagnostics
 from workloads.core import canonical, shape_key
@@ -132,6 +132,43 @@ def _scale(data, baseline, config, protocol, target, target_profile):
     return numerator, None, provenance
 
 
+def measured_transfer(baseline, target):
+    """Qualify an inRange transfer using repeated proxy and equivalent reference timings."""
+    provenance = {"basis": "validated_copy_proxy"}
+    uuid = str((target or {}).get("uuid") or "").lower().removeprefix("gpu-")
+    matches = [item for item in baseline.get("device_transfers", ())
+               if uuid and item.get("target_uuid") == uuid]
+    if len(matches) != 1:
+        return None, "no measured transfer for the physical target device", provenance
+    row = matches[0]
+    if any(row.get(key) != target.get(key) for key in ("vendor", "arch", "compute_units", "memory_bytes")):
+        return None, "measured transfer device properties differ", provenance
+    reference, proxy, measured = (row.get(key) for key in
+                                   ("reference_proxy_ms", "target_proxy_ms", "target_equivalent_ms"))
+    timings = (reference, proxy, measured)
+    if not all(isinstance(values, list) and len(values) == 3 and
+               all(_positive(value) for value in values) for values in timings):
+        return None, "missing three positive timing windows for transfer validation", provenance
+    provenance.update(
+        target_equivalent_api=row.get("target_equivalent_api"),
+        target_equivalent_latency_ms=median(measured),
+        target_uuid=uuid,
+        factor_source=row.get("evidence"),
+    )
+    if (not isinstance(provenance["factor_source"], str) or not provenance["factor_source"]
+            or not isinstance(provenance["target_equivalent_api"], str)
+            or not provenance["target_equivalent_api"]):
+        return None, "missing measured transfer provenance", provenance
+    if any(max(values) / min(values) > 1.25 for values in timings):
+        return None, "transfer calibration timing fluctuates across windows", provenance
+    inferred = [baseline["latency_ms"] * t / r for t, r in zip(proxy, reference)]
+    errors = [max(est / actual, actual / est) for est, actual in zip(inferred, measured)]
+    provenance.update(predicted_latency_ms=median(inferred), worst_factor_error=max(errors))
+    if provenance["worst_factor_error"] > 5:
+        return None, "transfer exceeds 5× error against the measured equivalent", provenance
+    return median(r / t for r, t in zip(reference, proxy)), None, provenance
+
+
 def external_result(path, row, latency, protocol, target=None, target_profile=None, *, dispatch=None):
     config, dtype = row["config"], row["dtype"]
     key = shape_key(config)
@@ -147,7 +184,11 @@ def external_result(path, row, latency, protocol, target=None, target_profile=No
     entry = data.get(config["op_name"], {})
     record = entry.get("shapes", {}).get(key, {}).get(dtype, {})
     if not record:
-        result["base_miss_reason"] = "external case missing"
+        absent = {
+            "findContours": "no equivalent NVIDIA GPU contour and hierarchy implementation",
+            "blobFromImagesWithParams": "no qualified NVIDIA GPU comparator for the fused resize, padding and NCHW normalization",
+        }
+        result["base_miss_reason"] = absent.get(config["op_name"], "external case missing")
     elif canonical(record.get("config")) != canonical(config):
         result["base_miss_reason"] = "external case configuration differs"
     if result["base_miss_reason"] is not None:
@@ -164,7 +205,10 @@ def external_result(path, row, latency, protocol, target=None, target_profile=No
         event_profile = target_profile
         if target_profile and "kernel_trace" in target_profile and "resource_profile" not in target_profile:
             event_profile = None
-        scale, reason, provenance = _scale(data, record, config, protocol, target, event_profile)
+        if config["op_name"] == "inRange":
+            scale, reason, provenance = measured_transfer(record, target)
+        else:
+            scale, reason, provenance = _scale(data, record, config, protocol, target, event_profile)
         raw = base / latency
         if scale is not None and not _positive(raw / scale):
             scale, reason = None, "invalid normalized latency ratio"

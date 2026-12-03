@@ -97,6 +97,39 @@ void bitwise_not(const GpuMat& src, const GpuMat& dst, const GpuMat& mask,
                  Stream stream = nullptr);
 void flip(const GpuMat& src, const GpuMat& dst, int flip_code,
           Stream stream = nullptr);
+struct BorderExtents {
+  int top = 0;
+  int bottom = 0;
+  int left = 0;
+  int right = 0;
+};
+
+struct BorderParent {
+  GpuMat image;
+  int x = 0;
+  int y = 0;
+};
+
+// The source is isolated unless a matching parent and ROI origin are supplied.
+// The destination is preallocated and disjoint from the effective sampling view.
+void copyMakeBorder(Handle& handle, const GpuMat& src, const GpuMat& dst,
+                    BorderExtents padding, Border border = Border::kConstant,
+                    const BorderValue& value = {}, const BorderParent* parent = nullptr,
+                    Stream stream = nullptr);
+
+// These overloads use the thread-local Handle selected by setDevice().
+void copyMakeBorder(const GpuMat& src,
+                    const GpuMat& dst,
+                    BorderExtents padding,
+                    Border border = Border::kConstant,
+                    const BorderValue& value = {},
+                    const BorderParent* parent = nullptr,
+                    Stream stream = nullptr);
+
+void inRange(Handle& handle, const GpuMat& src, BorderValue lower, BorderValue upper,
+             const GpuMat& dst, Stream stream = nullptr);
+void inRange(const GpuMat& src, BorderValue lower, BorderValue upper,
+             const GpuMat& dst, Stream stream = nullptr);
 
 }  // namespace flagcv
 

@@ -3,10 +3,30 @@
 add_library(flagcv
   core/arithmetic.cpp
   core/bitwise.cpp
+  core/copy_make_border.cpp
   core/flip.cpp
   image/gpumat.cpp
+  imgproc/cvtcolor.cpp
+  imgproc/convenience.cpp
+  imgproc/threshold.cpp
+  imgproc/resize.cpp
+  imgproc/resize_tables.cpp
+  imgproc/warpaffine.cpp
+  imgproc/spatial_filters.cpp
+  imgproc/projective.cpp
   lowering/flip.cpp
   lowering/pointwise.cpp
+  lowering/cvtcolor.cpp
+  lowering/resize.cpp
+  lowering/warpaffine.cpp
+  lowering/spatial_filters.cpp
+  lowering/projective.cpp
+  core/in_range.cpp
+  imgproc/blob.cpp
+  imgproc/find_contours.cpp
+  lowering/in_range.cpp
+  lowering/blob.cpp
+  lowering/find_contours.cpp
   runtime/compiler_client.cpp
   runtime/json.cpp
   runtime/paths.cpp
@@ -33,6 +53,8 @@ target_compile_definitions(flagcv PRIVATE
 target_link_libraries(flagcv PRIVATE ${CMAKE_DL_LIBS})
 target_compile_features(flagcv PUBLIC cxx_std_17)
 flagcv_enable_warnings(flagcv)
+set_property(SOURCE imgproc/resize_tables.cpp imgproc/spatial_filters.cpp APPEND PROPERTY COMPILE_OPTIONS
+  $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
 set_target_properties(flagcv PROPERTIES VERSION "${PROJECT_VERSION}"
   SOVERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 

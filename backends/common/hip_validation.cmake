@@ -8,7 +8,7 @@ if(FLAGCV_BUILD_TESTS AND FLAGCV_TEST_${vendor_upper})
   if(NOT TARGET flagcv_${vendor})
     message(FATAL_ERROR "FLAGCV_TEST_${vendor_upper} requires FLAGCV_BACKENDS=${vendor}")
   endif()
-  find_package(OpenCV 5 REQUIRED COMPONENTS core)
+  find_package(OpenCV 5 REQUIRED COMPONENTS core imgproc)
   find_package(hip CONFIG REQUIRED)
   flagcv_add_gpu_test("${vendor}" hip::host "${FLAGCV_TEST_${vendor_upper}_DEVICES}"
     FLAGCV_TEST_HIP=1 FLAGCV_TEST_VENDOR="${vendor}")

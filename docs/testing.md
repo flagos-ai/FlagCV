@@ -124,6 +124,25 @@ checks for exactly `min(a * b, 65535)`. Other validated extents use the OpenCV C
 reference with optimizations disabled. See `multiply_u16_saturation` in the
 [C++ device tests](../tests/cpp/test_gpu.cpp).
 
+### Prepared Imgproc references
+
+The device profile includes resize, warpaffine, cvtcolor, projective,
+border_threshold and spatial_filters targets. Projective covers both
+warpPerspective and remap. Border/threshold and spatial tests each cover
+both operators in the family.
+
+Use OpenCV 5.0.0 with an SSE3 baseline, empty CPU_DISPATCH and IPP disabled
+for the directed geometry and filter oracles. Different CPU dispatch paths
+can change sampling ties and accumulation order.
+
+The cvtColor float arithmetic comparison uses a per-output-channel bound
+of 8 × 2⁻²⁴ times the maximum of 1, the absolute reference output and the
+largest absolute input component at the corresponding pixel. Channel-only
+conversions compare bits. Geometry and filters retain their directed CPU
+sampling, rounding and border references in the corresponding C++ tests.
+The coefficient and precision contracts for prepared convolution are
+described in [Spatial Filters](spatial-filters.md).
+
 ## Installation and Integration Testing
 
 Use the selected device profile to check installation alongside the C++ and

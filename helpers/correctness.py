@@ -16,6 +16,8 @@ def poison_output(dst, expected):
         dst.copy_(expected ^ 0x80)
     elif dst.dtype == torch.float32:
         dst.view(torch.int32).copy_(~expected.view(torch.int32))
+    elif dst.dtype == torch.int32:
+        dst.fill_(-1)
     else:
         dst.fill_(float("nan"))
 

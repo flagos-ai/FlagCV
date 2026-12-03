@@ -10,6 +10,7 @@ from math import prod
 from pathlib import Path
 
 from helpers.launch_boundary import CURRENT_STREAM_OUT
+from workloads.extended import EXTENDED
 
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT / "compiler"))
@@ -134,11 +135,9 @@ def _params(op, args):
     return dst, images, image_specs, runtime, params
 
 
-def _prepare(op, vendor, args):
+def _compile_launch(vendor, kernel, dst, images, specs, runtime, params):
     from triton.runtime import driver
 
-    dst, images, specs, runtime, params = _params(op, args)
-    kernel = f"{op}_masked" if "mask" in images else op
     root = Path(os.environ.get("FLAGCV_DATA_DIR", _ROOT)).resolve()
     target = driver.active.get_current_target()
     target_name = f"{target.backend}:{target.arch}:{target.warp_size}"
@@ -149,7 +148,11 @@ def _prepare(op, vendor, args):
     grid = []
     for extent in grid_rule:
         if isinstance(extent, dict):
-            count = prod(values[param] for param in extent["product"])
+            factors = [values[param] for param in extent["product"]]
+            if "factor_blocks" in extent:
+                factors = [(value + block - 1) // block
+                           for value, block in zip(factors, extent["factor_blocks"], strict=True)]
+            count = prod(factors)
             block = extent["block"]
             grid.append(min((count + block - 1) // block, extent.get("limit", count)))
         else:
@@ -164,6 +167,28 @@ def _prepare(op, vendor, args):
     run.dispatch = {**metadata, "grid": grid}
     run.execution_boundary = CURRENT_STREAM_OUT
     return run
+
+
+def _prepare(op, vendor, args):
+    if op in EXTENDED:
+        from helpers.extended_candidate import prepare
+
+        src, dst, option = args
+        launches = prepare(op, vendor, src, dst, option, _compile_launch)
+        if len(launches) == 1:
+            return launches[0]
+
+        def run(*_inputs):
+            for launch in launches:
+                launch()
+            return dst
+
+        run.dispatch = {"kernels": [launch.dispatch for launch in launches]}
+        run.execution_boundary = CURRENT_STREAM_OUT
+        return run
+    dst, images, specs, runtime, params = _params(op, args)
+    kernel = f"{op}_masked" if "mask" in images else op
+    return _compile_launch(vendor, kernel, dst, images, specs, runtime, params)
 
 
 def candidate_for(op, vendor):

@@ -131,17 +131,23 @@ def compile_jit(request, provider, num_stages=1):
     _check_arguments(fn, request, tuning)
 
     signature, constexprs, attrs = {}, {}, {}
+    # This alias is emitted only after lowering checks both byte spans against
+    # INT32_MAX. The vector helper clamps every source tap and bounds stores.
+    buffer32 = (request["kernel"] == "warp_perspective_c4" and
+                request["target"] == "hip:gfx1100:32" and tuning.get("VECTOR_C4", False))
     for index, image in enumerate(request["images"]):
         signature[image["name"] + "_ptr"] = "*" + DEPTH_TO_TRITON[image["depth"]]
         if image.get("aligned16"):
             attrs[(index,)] = [["tt.divisibility", 16]]
+        if buffer32:
+            attrs.setdefault((index,), []).append(["tt.pointer_range", 32])
     for offset, param in enumerate(request["params"]):
         if param["type"] == "constexpr":
             signature[param["name"]] = "constexpr"
             constexprs[param["name"]] = param["value"]
-        elif param["type"] in ("i32", "i64"):
+        elif param["type"] in ("i32", "i64", "fp32"):
             signature[param["name"]] = param["type"]
-            if param.get("div16"):
+            if param["type"] != "fp32" and param.get("div16"):
                 attrs[(len(request["images"]) + offset,)] = [["tt.divisibility", 16]]
         else:
             raise ValueError(f"unsupported parameter type {param['type']!r}")
@@ -156,7 +162,16 @@ def compile_jit(request, provider, num_stages=1):
         )
     backend = triton.compiler.make_backend(target)
     provider.qualify(target, triton.__version__, type(backend).__module__)
-    options = backend.parse_options({"num_warps": num_warps, "num_stages": num_stages})
+    options = {"num_warps": num_warps, "num_stages": num_stages}
+    kernel = request["kernel"]
+    if (kernel in ("warp_perspective", "warp_perspective_c4", "remap") or
+            kernel.startswith(("warp_affine_", "resize_", "cvtcolor",
+                               "threshold_select", "gaussian_", "filter2d_"))):
+        # The CPU reference rounds each uncontracted arithmetic operation.
+        options["enable_fp_fusion"] = False
+    if kernel == "blob_from_images_with_params" and request["images"][0]["depth"] in ("16U", "16S"):
+        options["enable_fp_fusion"] = False
+    options = backend.parse_options(options)
     # Deliberately no fn.create_binder(): it probes the active driver, which
     # imports torch and initialises a device. ASTSource compilation does not
     # need it, and the explicit target keeps this process device-free.

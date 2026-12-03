@@ -10,6 +10,10 @@ before timing, and the output buffers are preallocated. The Core workloads are
 shared by Python benchmarks and Optest recipes. The [operator table](operators.md)
 describes the public C++ API.
 
+The nine prepared Imgproc and border operators have an
+[installed benchmark](imgproc-live.md) with stable case IDs, Python Event
+measurements and separate public C++ measurements.
+
 For native OpenCV CUDA comparisons, build the [OpenCV CUDA bridge](#opencv-cuda-bridge) first.
 
 ```bash

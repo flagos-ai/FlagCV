@@ -4,12 +4,42 @@ import json
 
 import pytest
 
-from helpers.baseline import comparison, external_result, summarize
+from helpers.baseline import comparison, external_result, measured_transfer, summarize
 from helpers.benchmark_protocol import PROFILES
 from runtime.identity import identify
 from workloads.core import case_id, python_cases, shape_key
 
 PROTOCOL = PROFILES["default"].name
+
+
+def test_extended_inventory_keeps_distinct_outputs_and_operator_names():
+    counts = {"findContours": 8, "inRange": 6, "blobFromImagesWithParams": 12}
+    for op, count in counts.items():
+        rows = [row for _, row in python_cases(op)]
+        assert len(rows) == len({row["case_id"] for row in rows}) == count
+        assert all(row["config"]["op_name"] == op for row in rows)
+
+
+def test_validated_transfer_gates_error_stability_and_physical_device():
+    target = {"uuid": "test-id", "vendor": "hygon", "arch": "gfx936",
+              "compute_units": 80, "memory_bytes": 1234}
+    record = {
+        "latency_ms": 1,
+        "device_transfers": [{
+            **target, "target_uuid": target["uuid"],
+            "reference_proxy_ms": [1, 1, 1], "target_proxy_ms": [2, 2, 2],
+            "target_equivalent_ms": [10, 10, 10], "target_equivalent_api": "fixture",
+            "evidence": "fixture",
+        }],
+    }
+    scale, reason, details = measured_transfer(record, target)
+    assert scale == .5 and reason is None and details["worst_factor_error"] == 5
+    row = record["device_transfers"][0]
+    row["target_equivalent_ms"] = [10.01]*3
+    assert "exceeds 5×" in measured_transfer(record, target)[1]
+    row["target_equivalent_ms"] = [2, 4, 2]
+    assert "fluctuates" in measured_transfer(record, target)[1]
+    assert "physical" in measured_transfer(record, {**target, "uuid": "other"})[1]
 
 
 @pytest.fixture

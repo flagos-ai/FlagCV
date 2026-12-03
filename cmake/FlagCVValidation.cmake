@@ -42,6 +42,23 @@ function(flagcv_add_gpu_test vendor sdk devices)
   add_test(NAME flagcv.${vendor}.platform_failure COMMAND ${target} --platform-failure)
   set_tests_properties(flagcv.${vendor}.platform_failure PROPERTIES
     ENVIRONMENT "FLAGCV_DATA_DIR=${overlay}" LABELS "${vendor};gpu" TIMEOUT 120)
+
+  foreach(operator IN ITEMS resize warpaffine cvtcolor projective border_threshold spatial_filters extended_imgproc)
+    set(imgproc_target flagcv_test_${vendor}_${operator})
+    add_executable(${imgproc_target} "${PROJECT_SOURCE_DIR}/tests/cpp/test_${operator}.cpp")
+    if(operator STREQUAL "resize")
+      target_sources(${imgproc_target} PRIVATE "${PROJECT_SOURCE_DIR}/tests/cpp/resize_reference.cpp")
+      target_compile_options(${imgproc_target} PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
+    endif()
+    target_include_directories(${imgproc_target} PRIVATE "${FLAGCV_VALIDATION_HEADERS}" "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(${imgproc_target} PRIVATE flagcv opencv_core opencv_imgproc "${sdk}")
+    target_compile_definitions(${imgproc_target} PRIVATE FLAGCV_TEST_VENDOR="${vendor}" ${ARGN})
+    target_compile_features(${imgproc_target} PRIVATE cxx_std_17)
+    flagcv_enable_warnings(${imgproc_target})
+    add_test(NAME flagcv.${vendor}.${operator} COMMAND ${imgproc_target})
+    set_tests_properties(flagcv.${vendor}.${operator} PROPERTIES LABELS "${vendor};gpu" TIMEOUT 1200)
+  endforeach()
 endfunction()
 
 function(flagcv_add_gpu_benchmark vendor sdk)

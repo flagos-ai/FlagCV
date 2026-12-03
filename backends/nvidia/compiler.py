@@ -26,6 +26,52 @@ def identify():
 
 def kernel_config(request):
     tuning, num_warps, grid = compile_with_plan(request, FACTS)
+    if request["target"] == "cuda:90:32" and not request["from_platform_registry"]:
+        source = request["images"][0]
+        if (request["kernel"] == "warp_affine_linear" and
+                source["depth"] in ("8U", "16U") and source["channels"] == 3):
+            tuning["BLOCK_H"] = 2
+            grid[0]["block"] = 2
+        elif request["kernel"] == "resize_nearest" and source["channels"] in (1, 3):
+            tuning.update(BLOCK_H=1, BLOCK_W=256)
+            grid[0]["factor_blocks"] = [1, 256]
+        elif request["kernel"] == "copy_make_border":
+            tuning.update(BLOCK=512, ROW_TILED=True)
+            grid[0] = {"product": ["dst_h", "row_values"], "factor_blocks": [1, 512], "block": 1}
+        elif request["kernel"] == "threshold_apply":
+            dense = any(p["name"] == "DENSE" and p["value"] for p in request["params"])
+            if dense:
+                tuning["BLOCK"] = 1024
+                grid[0]["block"] = 1024
+        elif request["kernel"] == "remap":
+            modes = {p["name"]: p["value"] for p in request["params"] if p["type"] == "constexpr"}
+            if modes["INTER"] == 1 and modes["LAYOUT"] == 1 and modes["BORDER"] in (0, 4):
+                tuning["BLOCK"] = 128
+                tuning["FAST_INTERIOR"] = True
+                grid[1]["block"] = 128
+                grid[2]["block"] = 128 * tuning["COL_GRID_LIMIT"]
+                num_warps = 4 if modes["CN"] > 1 else 2
+        elif request["kernel"] == "resize_area_exact_2x":
+            tuning.update(BLOCK_H=1, BLOCK_W=512)
+            grid[0]["factor_blocks"] = [1, 512]
+        elif request["kernel"] == "cvtcolor_swap_c4":
+            tuning["VECTOR4"] = True
+        elif request["kernel"] == "resize_area_polyphase":
+            tuning.update(POLYPHASE=True, BLOCK_H=2, BLOCK_W=128)
+            grid[0]["factor_blocks"] = [2, 256]
+        elif request["kernel"] == "threshold_histogram_u8_large":
+            tuning.update(PRIVATE_8U=True, BLOCK=2048)
+            grid[0]["block"] = 2048
+        elif request["kernel"] == "filter2d_interior":
+            tuning.update(INTERIOR_TILE=True, BLOCK=256)
+            grid = [{"product": ["height"], "block": 1},
+                    {"product": ["width"], "block": 64}, 1]
+        elif request["kernel"] == "gaussian_f32_local":
+            tuning.update(BLOCK=64, TILE_Y=16)
+            grid = [{"product": ["width", "CHANNELS"], "block": tuning["BLOCK"]},
+                    {"product": ["height"], "block": tuning["TILE_Y"]}, 1]
+        elif request["kernel"] == "resize_area_2tap":
+            tuning["UNROLL_TWO_TAPS"] = True
     params = {param["name"]: param for param in request["params"]}
     if not request["from_platform_registry"]:
         if params.get("PACKED", {}).get("value"):
@@ -50,7 +96,7 @@ def kernel_config(request):
                 tuning.update(BLOCK_X=256, BLOCK_Y=4)
             grid[0]["block"] = tuning["BLOCK_X"]
             grid[1]["block"] = tuning["BLOCK_Y"]
-        if isinstance(grid[1], dict):
+        if "ROW_GRID_LIMIT" in tuning and isinstance(grid[1], dict):
             # CUDA limits grid Y and Z to 65535 each. The pitched kernels
             # fold extra groups of rows into Z to preserve tall views.
             row_limit = 65535

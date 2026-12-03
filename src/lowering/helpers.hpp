@@ -61,6 +61,11 @@ inline ImageSpec to_spec(const GpuMat& image, const char* name) {
   return spec;
 }
 
+inline void require_dense(const ImageSpec& image) {
+  if (image.row_stride != std::int64_t{image.width} * image.channels)
+    throw std::invalid_argument(std::string("operand '") + image.name + "' must be tightly packed");
+}
+
 inline bool same_view(const GpuMat& a, const GpuMat& b) {
   return a.data() == b.data() && a.row_pitch() == b.row_pitch();
 }

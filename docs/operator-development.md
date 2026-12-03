@@ -47,6 +47,7 @@ op.add_constexpr("CHANNELS", s1.channels);
 | --- | --- | --- |
 | `add_param` | Runtime i32 or i64 | Integer type. |
 | `add_hinted_param` | Runtime integer with a divisibility hint | Integer type and divisibility by 16. |
+| `add_fp32_param` | Runtime float32 | Float32 ABI. The value stays out of the key. |
 | `add_constexpr` | Compile-time constant | Constant value. |
 
 Use constexprs for small sets such as channel counts or modes. Pass extents
