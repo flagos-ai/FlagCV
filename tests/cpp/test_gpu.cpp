@@ -159,6 +159,8 @@ void validation(flagcv::Handle& handle) {
   rejected([&] { flagcv::add(handle, view, other, other, other); }, "mask channels");
   rejected([&] { flagcv::add(handle, view, other, {}); }, "empty output");
   rejected([&] { flagcv::multiply(handle, view, other, other, 0.5); }, "integer scale");
+  rejected([&] { flagcv::multiply(handle, view, other, other, 1.0, CV_32F); },
+           "multiply dtype conversion");
   const flagcv::GpuMat short_pitch(view.data(), 11, 7, view.depth(), 3, 32);
   rejected([&] { flagcv::bitwise_not(handle, short_pitch, other); }, "short pitch");
   const flagcv::GpuMat invalid_pitch(view.data(), 11, 7, flagcv::Depth::k32F, 3, 133);
@@ -253,7 +255,8 @@ void multiply_u16_saturation(flagcv::Handle& handle) {
 
     a.upload(stream.value);
     b.upload(stream.value);
-    flagcv::multiply(handle, a.view(), b.view(), dst.view(), stream.value);
+    flagcv::multiply(handle, a.view(), b.view(), dst.view(), 1.0, CV_16U,
+                     stream.value);
     const auto actual = dst.download(stream);
     compare(Op::multiply, actual, reference_output);
   }
@@ -417,7 +420,7 @@ void convenience_cases(flagcv::Handle& handle, int device) {
   };
   verify(Op::add, [&] { flagcv::add(av, bv, dv, mv, s); }, mv);
   verify(Op::subtract, [&] { flagcv::subtract(av, bv, dv, mv, s); }, mv);
-  verify(Op::multiply, [&] { flagcv::multiply(av, bv, dv, s); });
+  verify(Op::multiply, [&] { flagcv::multiply(av, bv, dv, 1.0, -1, s); });
   verify(Op::bitwise_and, [&] { flagcv::bitwise_and(av, bv, dv, mv, s); }, mv);
   verify(Op::bitwise_not, [&] { flagcv::bitwise_not(av, dv, mv, s); }, mv);
   verify(Op::flip, [&] { flagcv::flip(av, dv, -1, s); }, {}, -1);
@@ -425,10 +428,15 @@ void convenience_cases(flagcv::Handle& handle, int device) {
   Image f(3, 5, CV_32F), output(3, 5, CV_32F), explicit_output(3, 5, CV_32F);
   rng.fill(f.host, cv::RNG::UNIFORM, -3.f, 4.f);
   f.upload(s);
-  flagcv::multiply(handle, f.view(), f.view(), explicit_output.view(), 0.25, s);
-  flagcv::multiply(f.view(), f.view(), output.view(), 0.25, s);
+  flagcv::multiply(handle, f.view(), f.view(), explicit_output.view(), 0.25,
+                   CV_32F, s);
+  flagcv::multiply(f.view(), f.view(), output.view(), 0.25, CV_32F, s);
   require(bytes_equal(output.download(stream), explicit_output.download(stream)),
           "scaled multiply convenience overload");
+  flagcv::multiply(f.view(), f.view(), output.view(), 0);
+  cuda_check(cudaStreamSynchronize(nullptr));
+  require(cv::countNonZero(output.download(stream)) == 0,
+          "integer zero passed as the scale");
   stream_is_asynchronous([](auto src, auto out, auto native_stream) {
     flagcv::bitwise_not(src, out, native_stream);
   });
