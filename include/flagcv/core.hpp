@@ -21,29 +21,44 @@
  *
  * `handle` leads because it carries the backend and the kernel cache;
  * `stream` trails with a default so the common call reads like OpenCV. Calls
- * enqueue and do not synchronize. Operand validation belongs in
- * src/lowering/, never in the entry point. See docs/operator-development.md.
+ * enqueue on the supplied stream. The caller keeps buffers, stream and Handle
+ * alive until the work completes. The allocation and stream must belong to
+ * the Handle's device. See docs/cpp-operators.md.
  */
 namespace flagcv {
 
 /*
- * Array-array profiles matching the Python evaluation operators: arithmetic
- * supports 8U (saturating) and 32F, bitwise supports 8U. All support 1-4
- * channels and independent byte pitches. multiply uses unit scale.
- * Operands must have identical extents, depth and channel count. Exact
- * src/dst aliasing is supported; partial overlap is rejected. Scalar, mask
- * and output-depth conversion overloads are not provided by these profiles.
+ * These array-array overloads accept matching extents, depths and 1-4
+ * channels. Pitches may differ. Arithmetic supports 8U, 16U, 16F and 32F.
+ * Bitwise operators act on the underlying bits of every Depth.
+ * The caller preallocates dst; an exact source/dst alias is supported.
+ * A mask is an optional 8U, single-channel image with matching extents.
+ * Only pixels with nonzero mask values are written.
  */
 void add(Handle& handle, const GpuMat& src1, const GpuMat& src2,
          const GpuMat& dst, Stream stream = nullptr);
+void add(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+         const GpuMat& dst, const GpuMat& mask, Stream stream = nullptr);
 void subtract(Handle& handle, const GpuMat& src1, const GpuMat& src2,
               const GpuMat& dst, Stream stream = nullptr);
+void subtract(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+              const GpuMat& dst, const GpuMat& mask, Stream stream = nullptr);
+
 void multiply(Handle& handle, const GpuMat& src1, const GpuMat& src2,
               const GpuMat& dst, Stream stream = nullptr);
+/* Explicit finite scale is supported for 32F. Other depths use unit scale. */
+void multiply(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+              const GpuMat& dst, double scale, Stream stream = nullptr);
+
 void bitwise_and(Handle& handle, const GpuMat& src1, const GpuMat& src2,
                  const GpuMat& dst, Stream stream = nullptr);
+void bitwise_and(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+                 const GpuMat& dst, const GpuMat& mask,
+                 Stream stream = nullptr);
 void bitwise_not(Handle& handle, const GpuMat& src, const GpuMat& dst,
                  Stream stream = nullptr);
+void bitwise_not(Handle& handle, const GpuMat& src, const GpuMat& dst,
+                 const GpuMat& mask, Stream stream = nullptr);
 
 /*
  * Mirrors cv::cuda::flip(src, dst, flipCode, stream).
@@ -51,10 +66,36 @@ void bitwise_not(Handle& handle, const GpuMat& src, const GpuMat& dst,
  * flip_code == 0 flips around the x-axis (rows reversed), > 0 around the
  * y-axis (columns reversed), < 0 around both. Every depth and 1-4 channels
  * are supported; pixels move bit-for-bit. `dst` must match `src` in extent,
- * depth and channels, and must not overlap it: in-place flipping is not
- * supported. Pitches may differ.
+ * depth and channels. Exact in-place flipping is supported. Distinct views
+ * may use different pitches, and their pixel regions must be disjoint.
  */
 void flip(Handle& handle, const GpuMat& src, const GpuMat& dst, int flip_code,
+          Stream stream = nullptr);
+
+/*
+ * Convenience overloads use the device selected by setDevice() on this
+ * thread. The argument and stream contracts match the explicit overloads.
+ */
+void add(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
+         Stream stream = nullptr);
+void add(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
+         const GpuMat& mask, Stream stream = nullptr);
+void subtract(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
+              Stream stream = nullptr);
+void subtract(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
+              const GpuMat& mask, Stream stream = nullptr);
+void multiply(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
+              Stream stream = nullptr);
+void multiply(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
+              double scale, Stream stream = nullptr);
+void bitwise_and(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
+                 Stream stream = nullptr);
+void bitwise_and(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
+                 const GpuMat& mask, Stream stream = nullptr);
+void bitwise_not(const GpuMat& src, const GpuMat& dst, Stream stream = nullptr);
+void bitwise_not(const GpuMat& src, const GpuMat& dst, const GpuMat& mask,
+                 Stream stream = nullptr);
+void flip(const GpuMat& src, const GpuMat& dst, int flip_code,
           Stream stream = nullptr);
 
 }  // namespace flagcv

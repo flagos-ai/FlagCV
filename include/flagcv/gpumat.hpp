@@ -11,16 +11,10 @@
 namespace flagcv {
 
 /*
- * Device image view: the operand type for every operator.
+ * Non-owning view of caller-managed device image memory.
  *
- * Named after cv::cuda::GpuMat so OpenCV code reads the same way, but unlike
- * GpuMat it does not own its storage. FlagCV never allocates or frees device
- * memory, so this only pairs caller-owned memory with its layout, and `dst`
- * must already be allocated with a matching layout.
- *
- * `row_pitch` is in BYTES and is independent of width * channels * depth_size,
- * because imaging hardware commonly pads rows for DMA alignment. Zero means
- * densely packed. Source and destination pitches need not agree.
+ * Row pitch is specified in bytes. Zero means densely packed.
+ * Source and destination may have independent row pitches.
  */
 class GpuMat {
  public:
