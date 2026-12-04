@@ -47,4 +47,26 @@ void bitwise_not(const GpuMat& src, const GpuMat& dst,
   bitwise_not(detail::currentHandle(), src, dst, mask, stream);
 }
 
+void bitwise_xor(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+                 const GpuMat& dst, Stream stream) {
+  launch_pointwise(handle, src1, src2, dst, nullptr,
+                   PointwiseMode::kXor, stream);
+}
+
+void bitwise_xor(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+                 const GpuMat& dst, const GpuMat& mask, Stream stream) {
+  launch_pointwise(handle, src1, src2, dst, &mask,
+                   PointwiseMode::kXor, stream);
+}
+
+void bitwise_xor(const GpuMat& src1, const GpuMat& src2,
+                 const GpuMat& dst, Stream stream) {
+  bitwise_xor(detail::currentHandle(), src1, src2, dst, stream);
+}
+
+void bitwise_xor(const GpuMat& src1, const GpuMat& src2,
+                 const GpuMat& dst, const GpuMat& mask, Stream stream) {
+  bitwise_xor(detail::currentHandle(), src1, src2, dst, mask, stream);
+}
+
 }  // namespace flagcv
