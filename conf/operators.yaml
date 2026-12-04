@@ -35,3 +35,9 @@ ops:
     labels: [unary, spatial]
     kind: spatial
     stages: [{stable: "0.1.0"}]
+  - id: min
+    description: Compute the elementwise minimum of matching GPU images
+    for: [vision]
+    labels: [binary, pointwise]
+    kind: pointwise
+    stages: [{stable: "0.1.0"}]
