@@ -40,4 +40,4 @@ ops:
     for: [vision]
     labels: [binary, pointwise]
     kind: pointwise
-    stages: [{preview: "0.2.0"}]
+    stages: [{stable: "0.1.0"}]
