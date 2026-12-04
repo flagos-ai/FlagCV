@@ -37,7 +37,7 @@ def _check_call(fn, args):
     layouts = tuple(_layout(x) if x is not None else None for x in args)
     dst = args[2]
     out = fn(*args)
-    assert isinstance(out, torch.Tensor), "Candidate must return the supplied dst"
+    assert out is dst, "Candidate must return the supplied dst"
     assert _layout(out) == layouts[2]
     for i, original in enumerate(snapshots):
         if original is not None:
