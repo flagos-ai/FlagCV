@@ -30,7 +30,9 @@ def _original_cases():
     )
 
 
-TIMING_CASES = tuple(Case(shape, dtype) for shape in PYTHON_SIZES for dtype in ("uint8", "float32"))
+TIMING_CASES = tuple(
+    Case(shape, dtype) for shape in PYTHON_SIZES for dtype in ("uint8", "float32")
+)
 CORRECTNESS_CASES = (
     *_original_cases(),
     *(Case((1, 8), dtype, special=True) for dtype in ("float32", "float64")),
@@ -55,11 +57,22 @@ def make_inputs(case, device):
     dtype = getattr(torch, case.dtype)
     generator = torch.Generator().manual_seed(913)
     if dtype.is_floating_point:
-        a, b, dst = (torch.randn(case.shape, generator=generator).to(dtype) for _ in range(3))
+        a, b, dst = (
+            torch.randn(case.shape, generator=generator).to(dtype) for _ in range(3)
+        )
         if case.special:
-            a.flatten()[:8] = a.new_tensor([float("nan"), 2, float("inf"), 0.0, -0.0, -1, 3, -5])
-            b.flatten()[:8] = b.new_tensor([1, float("nan"), -float("inf"), -0.0, 0.0, -2, 3, 7])
+            a.flatten()[:8] = a.new_tensor(
+                [float("nan"), 2, float("inf"), 0.0, -0.0, -1, 3, -5]
+            )
+            b.flatten()[:8] = b.new_tensor(
+                [1, float("nan"), -float("inf"), -0.0, 0.0, -2, 3, 7]
+            )
     else:
         info = torch.iinfo(dtype)
-        a, b, dst = (torch.randint(info.min, info.max + 1, case.shape, generator=generator).to(dtype) for _ in range(3))
+        a, b, dst = (
+            torch.randint(info.min, info.max + 1, case.shape, generator=generator).to(
+                dtype
+            )
+            for _ in range(3)
+        )
     return a.to(device), b.to(device), dst.to(device)
