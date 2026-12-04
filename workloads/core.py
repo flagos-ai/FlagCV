@@ -7,7 +7,7 @@ from collections import Counter
 from importlib import import_module
 from pathlib import Path
 
-OPERATORS = ("add", "subtract", "multiply", "bitwise_and", "bitwise_not", "flip")
+OPERATORS = ("add", "subtract", "multiply", "bitwise_and", "bitwise_not", "flip", "max")
 VGA = (480, 640)
 FHD = (1080, 1920)
 UHD = (2160, 3840)
@@ -64,7 +64,11 @@ def python_cases(op):
 
 def cpp_cases():
     for op in OPERATORS:
-        depths = ("8U", "16U", "32F") if op in ("add", "subtract", "multiply", "flip") else ("8U",)
+        depths = (
+            ("8U", "16U", "32F")
+            if op in ("add", "subtract", "multiply", "flip", "max")
+            else ("8U",)
+        )
         configs = [(h, w, depth, 1, code, "packed")
                    for h, w in CPP_SIZES for depth in depths
                    for code in ((-1, 0, 1) if op == "flip" else (0,))]

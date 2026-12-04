@@ -27,7 +27,9 @@ def _bitwise(a, b, MODE: tl.constexpr, DEPTH: tl.constexpr):
 
 @triton.jit
 def _evaluate(a, b, scale_bits, MODE: tl.constexpr, DEPTH: tl.constexpr):
-    if MODE > 2:
+    if MODE == 7:
+        result = tl.maximum(a, b)
+    elif MODE > 2:
         result = _bitwise(a, b, MODE, DEPTH)
     else:
         if DEPTH == tl.float16:
