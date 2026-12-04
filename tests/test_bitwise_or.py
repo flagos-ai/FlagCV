@@ -46,9 +46,9 @@ def _check_call(fn, args):
                 assert_bitwise_equal(args[i], original)
     if len(args) > 3 and args[3] is not None:
         unused = args[3] == 0
+        storage_dtype = torch.int16 if dst.dtype == torch.uint16 else dst.dtype
         assert_bitwise_equal(
-            dst.view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[unused],
-            snapshots[2].view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[unused],
+            dst.view(storage_dtype)[unused], snapshots[2].view(storage_dtype)[unused]
         )
     return dst
 
