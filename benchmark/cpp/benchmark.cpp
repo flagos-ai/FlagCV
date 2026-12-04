@@ -62,6 +62,7 @@ class OpenCvOperation {
       case Op::subtract: cv::cuda::subtract(a_, b_, dst_, cv::noArray(), -1, stream_); break;
       case Op::multiply: cv::cuda::multiply(a_, b_, dst_, 1.0, -1, stream_); break;
       case Op::bitwise_and: cv::cuda::bitwise_and(a_, b_, dst_, cv::noArray(), stream_); break;
+      case Op::max: cv::cuda::max(a_, b_, dst_, stream_); break;
       case Op::bitwise_not: cv::cuda::bitwise_not(a_, dst_, cv::noArray(), stream_); break;
       case Op::flip: cv::cuda::flip(a_, dst_, code_, stream_); break;
     }

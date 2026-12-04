@@ -6,7 +6,7 @@ from functools import lru_cache
 from operator import index
 from pathlib import Path
 
-_MODES = dict(add=0, subtract=1, multiply=2, bitwise_and=3, bitwise_not=4, flip=5)
+_MODES = dict(add=0, subtract=1, multiply=2, bitwise_and=3, bitwise_not=4, flip=5, max=8)
 
 
 @lru_cache(maxsize=None)

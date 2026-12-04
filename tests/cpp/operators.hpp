@@ -20,18 +20,18 @@ inline void configure_cpu_reference() {
   cv::setUseOptimized(false);
 }
 
-enum class Op { add, subtract, multiply, bitwise_and, bitwise_not, flip };
+enum class Op { add, subtract, multiply, bitwise_and, max, bitwise_not, flip };
 
 inline constexpr std::array operators = {
-    Op::add, Op::subtract, Op::multiply, Op::bitwise_and, Op::bitwise_not,
+    Op::add, Op::subtract, Op::multiply, Op::bitwise_and, Op::max, Op::bitwise_not,
     Op::flip};
 inline constexpr const char* names[] = {
-    "add", "subtract", "multiply", "bitwise_and", "bitwise_not", "flip"};
+    "add", "subtract", "multiply", "bitwise_and", "max", "bitwise_not", "flip"};
 
 inline const char* name(Op op) { return names[static_cast<int>(op)]; }
 inline bool unary(Op op) { return op >= Op::bitwise_not; }
 inline bool arithmetic(Op op) { return op <= Op::multiply; }
-inline bool supports_mask(Op op) { return op != Op::multiply && op != Op::flip; }
+inline bool supports_mask(Op op) { return op != Op::multiply && op != Op::flip && op != Op::max; }
 
 inline void call(Op op, flagcv::Handle& handle, const flagcv::GpuMat& a,
                  const flagcv::GpuMat& b, const flagcv::GpuMat& dst,
@@ -52,6 +52,9 @@ inline void call(Op op, flagcv::Handle& handle, const flagcv::GpuMat& a,
     case Op::bitwise_and:
       if (mask.empty()) flagcv::bitwise_and(handle, a, b, dst, stream);
       else flagcv::bitwise_and(handle, a, b, dst, mask, stream);
+      break;
+    case Op::max:
+      flagcv::max(handle, a, b, dst, stream);
       break;
     case Op::bitwise_not:
       if (mask.empty()) flagcv::bitwise_not(handle, a, dst, stream);
@@ -84,6 +87,7 @@ inline void reference(Op op, const cv::Mat& a, const cv::Mat& b, cv::Mat& dst,
       }
       break;
     case Op::bitwise_and: cv::bitwise_and(a, b, dst, mask); break;
+    case Op::max: cv::max(a, b, dst); break;
     case Op::bitwise_not: cv::bitwise_not(a, dst, mask); break;
     case Op::flip: cv::flip(a, dst, flip_code); break;
   }

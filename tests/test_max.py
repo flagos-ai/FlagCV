@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Check max values, destination aliasing, and input preservation."""
 
 from contextlib import nullcontext
@@ -45,9 +48,7 @@ def _check_call(fn, args):
         unused = args[3] == 0
         assert_bitwise_equal(
             dst.view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[unused],
-            snapshots[2].view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[
-                unused
-            ],
+            snapshots[2].view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[unused],
         )
     return dst
 
@@ -77,9 +78,7 @@ def test_max(case, candidate, native_reference, pytestconfig):
 
 
 @pytest.mark.max
-@pytest.mark.parametrize(
-    "shape,dtype,offset", [((3, 5), "uint8", 1), ((2, 5, 3), "uint8", 0)]
-)
+@pytest.mark.parametrize("shape,dtype,offset", [((3, 5), "uint8", 1), ((2, 5, 3), "uint8", 0)])
 def test_max_pitched_roi(shape, dtype, offset, candidate, pytestconfig):
     device = pytestconfig.getoption("device")
 
