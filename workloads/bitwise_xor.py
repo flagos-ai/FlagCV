@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from workloads.core import PYTHON_SIZES
+
 OP_NAME = "bitwise_xor"
 DEPTHS = ("uint8", "int8", "uint16", "int16", "int32", "float32")
 
@@ -19,7 +21,7 @@ class Case:
         return f"{shape}-{self.dtype}-mask{int(self.masked)}-special{int(self.special)}"
 
 
-def _timing_cases():
+def _original_cases():
     return (
         *(Case((64, 67), dtype) for dtype in DEPTHS),
         Case((512, 513, 3), "float32"),
@@ -31,9 +33,9 @@ def _timing_cases():
     )
 
 
-TIMING_CASES = _timing_cases()
+TIMING_CASES = tuple(Case(shape, dtype) for shape in PYTHON_SIZES for dtype in ("uint8",))
 CORRECTNESS_CASES = (
-    *TIMING_CASES,
+    *_original_cases(),
     Case((3, 5, 1), "uint8", masked=True),
     *(Case((3, 5), dtype, masked=True) for dtype in DEPTHS if dtype != "float32"),
     Case((3, 5), "float32", masked=True, special=True),
@@ -58,27 +60,15 @@ def make_inputs(case, device):
     dtype = getattr(torch, case.dtype)
     generator = torch.Generator().manual_seed(913)
     if dtype.is_floating_point:
-        a, b, dst = (
-            torch.randn(case.shape, generator=generator).to(dtype) for _ in range(3)
-        )
+        a, b, dst = (torch.randn(case.shape, generator=generator).to(dtype) for _ in range(3))
         if case.special:
-            a.flatten()[:8] = a.new_tensor(
-                [float("nan"), 2, float("inf"), 0.0, -0.0, -1, 3, -5]
-            )
-            b.flatten()[:8] = b.new_tensor(
-                [1, float("nan"), -float("inf"), -0.0, 0.0, -2, 3, 7]
-            )
+            a.flatten()[:8] = a.new_tensor([float("nan"), 2, float("inf"), 0.0, -0.0, -1, 3, -5])
+            b.flatten()[:8] = b.new_tensor([1, float("nan"), -float("inf"), -0.0, 0.0, -2, 3, 7])
     else:
         info = torch.iinfo(dtype)
-        a, b, dst = (
-            torch.randint(info.min, info.max + 1, case.shape, generator=generator).to(
-                dtype
-            )
-            for _ in range(3)
-        )
-    mask = (
-        torch.randint(0, 3, case.shape[:2], generator=generator).to(device, torch.uint8)
-        if case.masked
-        else None
-    )
-    return a.to(device), b.to(device), dst.to(device), mask
+        a, b, dst = (torch.randint(info.min, info.max + 1, case.shape, generator=generator).to(dtype) for _ in range(3))
+    images = a.to(device), b.to(device), dst.to(device)
+    if not case.masked:
+        return images
+    mask = torch.randint(0, 3, case.shape[:2], generator=generator).to(device, torch.uint8)
+    return (*images, mask)

@@ -28,6 +28,8 @@ const char* kernel_name(PointwiseMode mode, bool masked) {
       return masked ? "bitwise_and_masked" : "bitwise_and";
     case PointwiseMode::kNot:
       return masked ? "bitwise_not_masked" : "bitwise_not";
+    case PointwiseMode::kXor:
+      return masked ? "bitwise_xor_masked" : "bitwise_xor";
   }
   throw std::invalid_argument("unknown pointwise mode");
 }

@@ -47,6 +47,9 @@ struct Operation {
       case 5:
         cv::cuda::flip(a, dst, flip_code, stream);
         break;
+      case 7:
+        cv::cuda::bitwise_xor(a, b, dst, cv::noArray(), stream);
+        break;
       default:
         throw std::invalid_argument("unknown OpenCV operation");
     }
@@ -63,8 +66,8 @@ void* flagcv_opencv_prepare(int mode, int rows, int cols, int depth, void* a,
                             void* b, void* dst, int flip_code, void* stream,
                             int device) {
   try {
-    if (mode < 0 || mode > 5 || rows <= 0 || cols <= 0 ||
-        (depth != CV_8U && depth != CV_32F) || !a || !dst || (mode <= 3 && !b))
+    if (mode < 0 || (mode > 5 && mode != 7) || rows <= 0 || cols <= 0 ||
+        (depth != CV_8U && depth != CV_32F) || !a || !dst || ((mode <= 3 || mode == 7) && !b))
       throw std::invalid_argument("invalid OpenCV CUDA operands");
     cv::cuda::setDevice(device);
     return new Operation(mode, rows, cols, depth, a, b, dst, flip_code, stream);
