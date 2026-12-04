@@ -66,10 +66,12 @@ def test_forward_target_profile_and_summarize_cases(tmp_path, monkeypatch, corre
         return
     assert acceptance["status"] == "passed"
     assert acceptance["cpp_native_statuses"] == {"unavailable": 1}
+    case_count = sum(1 for op in OPERATORS for _ in python_cases(op))
     assert acceptance["python_comparisons"] == {
-        "cases": 92,
-        "statuses": {"passed": 2, "raw_only": 1, "incomparable": 1, "failed": 1, "missing": 87},
-        "native_statuses": {"passed": 1, "unavailable": 90, "failed": 1},
+        "cases": case_count,
+        "statuses": {"passed": 2, "raw_only": 1, "incomparable": 1, "failed": 1,
+                     "missing": case_count - 5},
+        "native_statuses": {"passed": 1, "unavailable": case_count - 2, "failed": 1},
         "comparisons": {"origin": {"count": 1, "mean": 0.10},
                         "nv_baseline": {"count": 1, "mean": 0.20}},
     }
