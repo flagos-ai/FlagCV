@@ -46,9 +46,9 @@ def _check_call(fn, args):
                 assert_bitwise_equal(args[i], original)
     if len(args) > 3 and args[3] is not None:
         unused = args[3] == 0
+        storage_dtype = torch.int16 if dst.dtype == torch.uint16 else dst.dtype
         assert_bitwise_equal(
-            dst.view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[unused],
-            snapshots[2].view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[unused],
+            dst.view(storage_dtype)[unused], snapshots[2].view(storage_dtype)[unused]
         )
     return dst
 
@@ -82,7 +82,9 @@ def test_bitwise_xor(case, candidate, native_reference, pytestconfig):
     "shape,dtype,offset",
     [((3, 5), "uint8", 1), ((2, 5, 3), "uint8", 0), ((3, 5), "float32", 1)],
 )
-def test_bitwise_xor_pitched_roi(shape, dtype, offset, candidate, pytestconfig):
+def test_bitwise_xor_pitched_roi(
+    shape, dtype, offset, candidate, native_reference, pytestconfig
+):
     device = pytestconfig.getoption("device")
 
     def build():
@@ -101,6 +103,16 @@ def test_bitwise_xor_pitched_roi(shape, dtype, offset, candidate, pytestconfig):
     if candidate.source == "dummy":
         state.run_probe(candidate, build, state.active)
         return
+    args = build()
     expected = _check_call(get_reference(OP_NAME, device), build())
-    actual = _check_call(candidate, build())
+    scope = (
+        torch.get_device_module(args[0].device).device(args[0].device)
+        if args[0].device.type != "cpu"
+        else nullcontext()
+    )
+    with scope:
+        actual = _check_call(candidate, args)
+        if native_reference is not None:
+            native = _check_call(native_reference, build())
+            assert_bitwise_equal(actual._base, native._base)
     assert_bitwise_equal(actual._base, expected._base)
