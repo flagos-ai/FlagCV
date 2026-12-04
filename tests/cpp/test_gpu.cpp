@@ -32,7 +32,9 @@ void fill_bytes(cv::Mat& image, cv::RNG& rng) {
 }
 
 void inputs(Op op, cv::Mat image, cv::RNG& rng) {
-  if (arithmetic(op) && (image.depth() == CV_16F || image.depth() == CV_32F)) {
+  if (op == Op::min && (image.depth() == CV_32F || image.depth() == CV_64F)) {
+    rng.fill(image, cv::RNG::UNIFORM, -13.0, 17.0);
+  } else if (arithmetic(op) && (image.depth() == CV_16F || image.depth() == CV_32F)) {
     cv::Mat values(image.size(), CV_MAKETYPE(CV_32F, image.channels()));
     rng.fill(values, cv::RNG::UNIFORM, -13.0, 17.0);
     auto* first = values.ptr<float>();
@@ -315,6 +317,7 @@ void cases(flagcv::Handle& handle) {
                                 CV_32S, CV_16F, CV_32F, CV_64F};
   for (const auto op : operators) {
     for (int depth : all_depths) {
+      if (op == Op::min && depth == CV_16F) continue;
       if (arithmetic(op) && depth != CV_8U && depth != CV_16U &&
           depth != CV_16F && depth != CV_32F) continue;
       for (int channels : {1, 2, 3, 4}) {
@@ -422,6 +425,7 @@ void convenience_cases(flagcv::Handle& handle, int device) {
   verify(Op::subtract, [&] { flagcv::subtract(av, bv, dv, mv, s); }, mv);
   verify(Op::multiply, [&] { flagcv::multiply(av, bv, dv, 1.0, -1, s); });
   verify(Op::bitwise_and, [&] { flagcv::bitwise_and(av, bv, dv, mv, s); }, mv);
+  verify(Op::min, [&] { flagcv::min(av, bv, dv, s); });
   verify(Op::bitwise_not, [&] { flagcv::bitwise_not(av, dv, mv, s); }, mv);
   verify(Op::flip, [&] { flagcv::flip(av, dv, -1, s); }, {}, -1);
 
