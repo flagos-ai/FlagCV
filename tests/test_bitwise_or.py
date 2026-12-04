@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Check bitwise_or values, destination aliasing, and input preservation."""
 
 from contextlib import nullcontext
@@ -45,9 +48,7 @@ def _check_call(fn, args):
         unused = args[3] == 0
         assert_bitwise_equal(
             dst.view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[unused],
-            snapshots[2].view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[
-                unused
-            ],
+            snapshots[2].view(torch.int16 if dst.dtype == torch.uint16 else dst.dtype)[unused],
         )
     return dst
 

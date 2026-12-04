@@ -1,19 +1,19 @@
-"""Torch reference for OpenCV CUDA bitwise operations."""
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
 
-import torch
+"""OpenCV CPU bitwise reference with an optional one-channel mask."""
 
 
 def reference(src1, src2, dst, mask=None):
-    # CV_32F bitwise methods use the encoding, not floating point arithmetic.
-    storage_type = {torch.float32: torch.int32, torch.uint16: torch.int16}.get(
-        src1.dtype, src1.dtype
-    )
-    target = dst.view(storage_type)
-    result = torch.bitwise_or(src1.view(storage_type), src2.view(storage_type))
-    if mask is not None:
-        active = mask != 0
-        if src1.ndim == 3:
-            active = active.unsqueeze(-1)
-        result = torch.where(active, result, target)
-    target.copy_(result)
+    import cv2
+    import torch
+
+    left = src1.detach().cpu().numpy()
+    right = src2.detach().cpu().numpy()
+    if mask is None:
+        result = cv2.bitwise_or(left, right)
+    else:
+        result = dst.detach().cpu().contiguous().clone().numpy()
+        cv2.bitwise_or(left, right, dst=result, mask=mask.detach().cpu().numpy())
+    dst.copy_(torch.from_numpy(result.reshape(tuple(dst.shape))))
     return dst
