@@ -37,9 +37,19 @@ class Handle {
   const std::string& backend() const;
 
  private:
+  friend struct HandleAccess;  // internal: lets the runtime reach State
   struct State;
   std::unique_ptr<State> state_;
 };
+
+/*
+ * Selects the backend and device ordinal for convenience overloads on the
+ * calling thread. A successful selection is required before their first use.
+ * Re-selecting a pair reuses its thread-local Handle and loaded modules until
+ * thread exit. A failed selection leaves the previous selection intact.
+ * Does not select an SDK current device/context or affect explicit Handles.
+ */
+void setDevice(const std::string& backend, int device = 0);
 
 }  // namespace flagcv
 

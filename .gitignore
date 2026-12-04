@@ -1,6 +1,9 @@
-build/
+build*/
 __pycache__/
 *.pyc
 *.so
 *.a
 .cache/
+.pytest_cache/
+*.egg-info/
+logs_results_*/
