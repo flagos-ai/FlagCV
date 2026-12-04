@@ -1,35 +1,32 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""T-Head compiler provider.
+"""Compiler provider for thead."""
 
-TODO: implement identify() and compile().
-
-Kernel capability decisions live here, not in lowering: block sizes, shared
-memory limits and grid extents are platform properties, so lowering stays
-unchanged when a platform is added.
-
-This also decides which kernel to use. Resolution order is this platform's
-kernels/registry.json, then the common kernels/registry.json. Platform
-registration is EXCLUSIVE: once an operation is registered here, a constraint
-failure must be reported, not silently retried against the common kernel. So
-every layout constraint a platform kernel relies on gets checked here, before
-compiling, where the operand layout is fully known.
-"""
+from flagcv_codegen.providers import compile_with_plan
+from flagcv_codegen.scratch_abi import raise_unqualified
 
 PROVIDER = "thead"
+FACTS = {
+    "triton_backend": "PPU",
+    "binary": "hgbin",
+    "extension": "hgbin",
+    "warp": 32,
+    "tile": 1024,
+    "max_warps": 8,
+}
 
 
 def identify():
-    """TODO: digest everything that can change generated code.
+    from flagcv_codegen.triton_build import digest
 
-    At minimum the Python interpreter, the Triton version, this file and every
-    kernel source reachable through both registries. The runtime folds it into
-    the cache key, so a kernel edit invalidates cached artifacts.
-    """
-    raise NotImplementedError
+    return digest(__file__, PROVIDER)
 
 
-def compile(request):
-    """TODO: compile the kernel named by `request`."""
-    raise NotImplementedError
+def kernel_config(request):
+    tuning, num_warps, grid = compile_with_plan(request, FACTS)
+    return tuning, num_warps, grid
+
+
+def qualify(target, version, compiler_module):
+    raise_unqualified(PROVIDER, target, version, compiler_module)
