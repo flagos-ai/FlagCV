@@ -1,166 +1,157 @@
-# 添加算子
+# Operator Development Guide
 
-两件事，分开做：**加一个对标 OpenCV 的接口**，和**加一个 Triton kernel**。
-一个新算子通常两件都要做；给已有算子换平台实现只做第二件。
+Add the public C++ entry point, lowering, kernel registry entry and compile
+plan in that order. Python evaluation uses the same kernel, registry and plan.
+See [Architecture](architecture.md#compile-and-launch-path) for dispatch and caching.
 
-下面以 `bitwise_and` 为例（仓库里已经没有它了，这里只是示范）。
+## 1. Declare the C++ API
 
-## 一、添加新接口
+Declare the entry point in the relevant public header under `include/flagcv/`
+and implement it in the operator family's source file. The explicit overload
+takes `Handle&` first and an optional `Stream` last. It passes the `LoweredOp`
+and stream to the runtime. The convenience overload uses
+`detail::currentHandle()` to call the explicit overload. See
+[bitwise.cpp](../src/core/bitwise.cpp) and the [C++ API](cpp-operators.md#explicit-and-convenience-calls).
 
-### 1. 声明
+Document depth, channels, saturation or rounding, mask, pitch, ROI and
+aliasing. The caller allocates `dst` and keeps device buffers and streams
+alive until execution completes. See [Operands and Streams](cpp-operators.md#operands-and-streams)
+and [Numerical Accuracy](testing.md#numerical-accuracy).
 
-接口按 OpenCV 的模块归属放：`core` 放逐元素运算与基础变换，`imgproc` 放滤波、
-重采样、色彩空间。查 `opencv2/core.hpp` 或 `opencv2/imgproc.hpp` 里该函数的签名，
-照抄参数顺序和默认值，再按 FlagCV 的约定改两处。
+## 2. Build a LoweredOp
 
-写进 `include/flagcv/core.hpp`：
-
-```cpp
-void bitwise_and(Handle& handle, const GpuMat& src1, const GpuMat& src2,
-                 const GpuMat& dst, const GpuMat& mask = GpuMat(),
-                 Stream stream = nullptr);
-```
-
-两处改动：`handle` 领头，因为它带着后端和 kernel 缓存；`stream` 收尾且有默认值，
-让常见调用读起来还像 OpenCV。`dst` 传 const 引用，因为 `GpuMat` 是非拥有视图，
-改的是它指向的显存，不是它自己。
-
-OpenCV 支持的形态要一次补齐：`bitwise_and` 有 array⊕array 和 array⊕scalar 两种，
-漏掉后者就会出现"kernel 写了但没有入口能走到"的死代码。
-
-### 2. Lowering
-
-`src/lowering/bitwise.cpp`，一个算子族一个文件：
+Declare the lowering function in `src/lowering/lowering.hpp` and implement it
+in the relevant operator family. Use helpers such as `to_spec()` and
+`require_same_layout()` to validate extents, depth, channels, alignment,
+independent row pitches and index ranges. Check in-place aliasing and ROI
+overlap to avoid read/write races. Public pitch is in bytes and
+`ImageSpec::row_stride` is in elements. An optional mask is a same-size,
+single-channel 8U image. Zero values preserve the initialized destination.
+See [pointwise.cpp](../src/lowering/pointwise.cpp) and [flip.cpp](../src/lowering/flip.cpp).
 
 ```cpp
-LoweredOp lower_bitwise(const GpuMat& src1, const GpuMat& src2,
-                        const GpuMat& dst, const GpuMat& mask, int mode) {
-  /* to_spec() takes (image, name) in that order and rejects empty operands. */
-  const ImageSpec s1 = to_spec(src1, "src1");
-  const ImageSpec s2 = to_spec(src2, "src2");
-  const ImageSpec d = to_spec(dst, "dst");
-
-  /* require_same_layout() compares a pair, so chain it across the operands. */
-  require_same_layout(s1, s2);
-  require_same_layout(s1, d);
-  if (!mask.empty()) require_mask(to_spec(mask, "mask"), d);
-
-  LoweredOp op;
-  op.kernel = "bitwise_binary";
-  op.add_image(s1);
-  op.add_image(s2);
-  op.add_image(d);
-  if (!mask.empty()) op.add_image(to_spec(mask, "mask"));
-  op.add_param("mode", mode);
-  op.add_param("has_mask", mask.empty() ? 0 : 1);
-  return op;
-}
+LoweredOp op;
+op.kernel = "my_op";
+op.add_image(s1);  // to_spec(src1, "src1")
+op.add_image(s2);  // to_spec(src2, "src2")
+op.add_image(d);   // to_spec(dst, "dst")
+op.add_hinted_param("width", s1.width);
+op.add_param("height", s1.height);
+op.add_hinted_param("src1_row_stride", s1.row_stride);
+op.add_hinted_param("src2_row_stride", s2.row_stride);
+op.add_hinted_param("dst_row_stride", d.row_stride);
+op.add_constexpr("CHANNELS", s1.channels);
 ```
 
-校验放这层，不放入口函数。`bitwise_and/or/xor/not` 是四个入口共一个族，校验写在入口
-里早晚会互相漂移。
+| Method | Kernel parameter | Cache specialization |
+| --- | --- | --- |
+| `add_param` | Runtime i32 or i64 | Integer type. |
+| `add_hinted_param` | Runtime integer with a divisibility hint | Integer type and divisibility by 16. |
+| `add_constexpr` | Compile-time constant | Constant value. |
 
-行距不用手写：`to_spec()` 里 `ImageSpec::row_stride` 已经从 `GpuMat::row_pitch()`
-换算过了。**公开 API 的 pitch 是字节，kernel 参数是元素**，换算只在
-`GpuMat::row_stride()` 一个地方发生，别在别处再算一次。
+Use constexprs for small sets such as channel counts or modes. Pass extents
+and strides at runtime, with divisibility hints where they affect
+vectorization. Image contents are outside the cache key.
 
-### 3. 入口实现
+## 3. Implement the kernel and register its plan
 
-`src/core/bitwise.cpp`：
-
-```cpp
-void bitwise_and(Handle& handle, const GpuMat& src1, const GpuMat& src2,
-                 const GpuMat& dst, const GpuMat& mask, Stream stream) {
-  const LoweredOp op = lower_bitwise(src1, src2, dst, mask, kModeAnd);
-  std::vector<void*> pointers{src1.data(), src2.data(), dst.data()};
-  if (!mask.empty()) pointers.push_back(mask.data());
-  launch(handle, op, pointers, stream);
-}
-```
-
-没有中央 dispatch，入口自己知道自己属于哪个族，直接调对应 lowering。
-
-### 4. 注册与测试
-
-- `src/CMakeLists.txt` 的 `add_library` 里加 `core/bitwise.cpp` 和
-  `lowering/bitwise.cpp`
-- `tests/CMakeLists.txt` 里加 `flagcv_add_test(bitwise)`，写 `tests/test_bitwise.cpp`
-- 按 `numerical-tolerance.md` 选容差级别。按位运算是 A 级，必须逐字节相同
-
-## 二、添加 Triton kernel
-
-### 1. 通用 kernel 还是平台 kernel
-
-默认写通用的，放 `kernels/common/<family>.py`。只有当某平台需要本地化实现
-（厂商库更快、或硬件约束不同）时才在 `backends/<platform>/kernels/` 下再写一份。
-
-两级 registry 按顺序查：先 `backends/<platform>/kernels/registry.json`，
-再 `kernels/registry.json`。
-
-**平台注册是排他的。** 平台一旦声明了某算子，那边失败就直接报给调用方，不会悄悄
-回落到通用 kernel。所以平台 kernel 的所有约束（depth、通道数、对齐）必须在该平台
-`compiler.py` 的 `identify()` 里编译前就查掉，而不是编译中才发现。
-
-### 2. 写 kernel
-
-`kernels/common/bitwise.py`：
+Place the `@triton.jit` entry point in `kernels/common/<family>.py`. In order,
+its arguments are the `<ImageSpec.name>_ptr` pointers from `op.images`, the
+named parameters from `op.params`, and the tuning constexprs from the plan.
 
 ```python
 @triton.jit
-def bitwise_binary_kernel(
-    src1_ptr, src2_ptr, dst_ptr, mask_ptr,
-    width, height, channels,
-    src1_row_stride, src2_row_stride, dst_row_stride, mask_row_stride,
-    mode: tl.constexpr, has_mask: tl.constexpr,
+def my_op_kernel(
+    src1_ptr, src2_ptr, dst_ptr,
+    width, height,
+    src1_row_stride, src2_row_stride, dst_row_stride,
+    CHANNELS: tl.constexpr,
     BLOCK_X: tl.constexpr, BLOCK_Y: tl.constexpr,
 ):
+    # Row strides are in elements. Use wide enough arithmetic for row offsets.
     ...
-    store_predicate = in_bounds
-    if has_mask:
-        store_predicate = store_predicate & (tl.load(mask_ptr + ...) != 0)
-    tl.store(dst_ptr + dst_offsets, result, mask=store_predicate)
 ```
 
-三条硬约束：
+The compiler checks parameter names and order. Handle tile boundaries,
+independent row strides and interleaved channels. Preserve padding and combine
+the optional mask with the store predicate. For an example, see
+[pointwise.py](../kernels/common/pointwise.py).
 
-**行距是元素，不是字节。** 指针按像素深度定型，指针算术就按元素前进。
-`y * row_stride + x` 里的 `row_stride` 必须是元素数。写成字节的话 8 位能跑对，
-16 位差 2 倍、32 位差 4 倍 —— 这是老代码里真实踩过的坑。
-
-**mask 折进 store 谓词。** mask 的语义是"不写"，不是"写 0"。被 mask 排除的目标像素
-要保持原字节不变，所以用 `mask=store_predicate`，不要用
-`tl.where(mask, result, 0)`。带 mask 的调用因此要求 `dst` 已初始化。
-
-**标量当设备 buffer 传。** 标量操作数传成 `channels` 个元素的设备 buffer，不要编译
-成常量。否则改一次标量值就触发一次重编译。只有元素个数进 cache key，值永远不进。
-
-`BLOCK_X`/`BLOCK_Y` 这类留给平台 `compiler.py` 填，kernel 里只声明。
-
-### 3. 登记
-
-`kernels/registry.json`：
+Add an entry to the `kernels` array of the [kernel registry](../kernels/registry.json).
 
 ```json
-{ "platform": "common",
-  "kernels": [
-    { "name": "bitwise_binary",
-      "source": "common/bitwise.py",
-      "function": "bitwise_binary_kernel" }
-  ] }
+{
+  "name": "my_op",
+  "source": "common/my_op.py",
+  "function": "my_op_kernel",
+  "plan": "my_op"
+}
 ```
 
-`name` 就是 lowering 里填的 `op.kernel`。
+Match `name` to `op.kernel`. The source path is relative to the registry.
+List imported shared sources under `dependencies` so the compiler identity
+and installation include them. Reuse an existing plan when the signature
+matches. Register new plans in [providers.py](../compiler/flagcv_codegen/providers.py).
 
-### 4. 平台特化（可选）
+```python
+def plan_my_op(request, facts):
+    # Choose block dimensions and warps within the provider limits.
+    block_x = _power_of_two_at_most(max(facts["tile"] // 4, 64))
+    tuning = {"BLOCK_X": block_x, "BLOCK_Y": 1}
+    grid = [
+        {"product": ["width", "CHANNELS"], "block": block_x},
+        {"product": ["height"], "block": 1},
+        1,
+    ]
+    return tuning, min(4, facts["max_warps"]), grid
 
-在 `backends/<platform>/compiler.py` 里：
 
-- `identify()` 回答"这个 op 我接不接"，并在这里把所有约束查完
-- `compile()` 选 block 大小、编译、产出 artifact
+PLANS["my_op"] = plan_my_op
+```
 
-然后在 `backends/<platform>/kernels/registry.json` 里登记。调优参数放
-`backends/<platform>/tuning/<family>.yaml`。
+Use the trailing constexpr names as tuning keys. Grid expressions refer to
+lowering parameters and the runtime substitutes the actual dimensions.
+Platform registries take precedence and report a compile failure directly.
+See [Kernel Resolution](architecture.md#kernel-resolution) and
+[Compile and Launch](architecture.md#compile-and-launch-path).
 
-core 库不链 Python、不链厂商工具链，编译在独立进程里（`compiler/`）完成，
-plugin 只负责加载产物和 launch。plugin 不能 include core 的内部头文件 ——
-它拿到的是纯数据，这样 core 加字段不会破 ABI。
+## 4. Build and verify
+
+Add new C++ source files to `add_library(flagcv ...)` in
+[src/CMakeLists.txt](../src/CMakeLists.txt). Public headers and common kernels
+use the existing installation rules. Validate the public C++ path and the
+Python implementation against the reference. See the [Testing Guide](testing.md),
+[Benchmarking](benchmark.md) and [Contributing](../CONTRIBUTING.md), and update
+the [operator inventory](operators.md).
+
+### Python evaluation
+
+1. Add a CPU reference in `reference/<op>.py` and a correctness test in
+   `tests/test_<op>.py`. Add argument encoding and prepared launches to the
+   [kernel candidate adapter](../helpers/kernel_candidate.py).
+2. Register the [Core workload](../workloads/core.py). See the
+   [input builder](../workloads/add.py) and [benchmark](../benchmark/test_add_benchmark.py).
+   Python benchmarks and Optest recipes share input definitions. C++ cases
+   come from the same Core definition.
+3. For an equivalent native comparator that uses the same stream and a
+   preallocated output, follow the [baseline recipe](../baseline/add.py) and
+   its [correctness preflight](../baseline/__recipe.py). Keep
+   [operator metadata](../conf/operators.yaml), [pytest markers](../pytest.ini)
+   and recipe names aligned. See [baseline collection](benchmark.md#nvidia-baseline-collection-with-optest).
+
+The operator's `@pytest.mark.OP` selects its workload and CPU reference.
+`--builtin` uses the production configuration. Use `--override OP:FILE[:FUNCTION]`
+for an alternative implementation or `--reference FILE:FUNCTION` to check an
+independent reference. Reports include stable case IDs.
+
+```bash
+python -m pytest benchmark -m add --list-cases --output /tmp/add-cases.json
+python -m pytest tests/test_add.py --device cpu --ref-as-candidate
+python -m pytest tests/test_add.py --override add:/path/to/candidate.py --device cuda:0
+python -m pytest benchmark -m add --profile-only --builtin --case-id "$CASE_ID" \
+  --profile-warmup 10 --profile-iterations 1
+```
+
+Use `--dummy-candidate add --dummy-report PATH` to check invocation coverage.
+Profiling enters the `pytest_flaggems_profile_scope(backend, case_id)` plugin
+hook after warmup.
