@@ -80,6 +80,7 @@ def verify_reference(cpp_libraries, python_libraries, hip):
 
 
 def cpp_samples(family, case, raw):
+    refusal = None
     if family == "geometry":
         samples = []
         for line in raw.splitlines():
@@ -91,6 +92,9 @@ def cpp_samples(family, case, raw):
                                 native_event_us=native_event, native_sync_wall_us=native_wall))
     else:
         rows = list(csv.DictReader(io.StringIO(raw)))
+        if family == "first":
+            refusal = next((row["sample"] for row in rows
+                            if row["id"] == case and row["status"] == "BASELINE_REFUSED"), None)
         samples = [row for row in rows if (row.get("sample") or "").isdigit()]
     if not samples or any(row.get("case", row.get("id")) != case for row in samples):
         raise ValueError(f"{case} missing public C++ samples")
@@ -115,6 +119,8 @@ def cpp_samples(family, case, raw):
                 if flag and native:
                     ratios[metric] = median(float(row[native]) for row in rows) / median(float(row[flag]) for row in rows)
         result[name] = dict(classification=state, formal_ratios=ratios or None, samples=rows)
+        if refusal is not None:
+            result[name]["diagnostic"] = refusal
     return result
 
 

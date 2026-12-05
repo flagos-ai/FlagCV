@@ -10,6 +10,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <fstream>
 #include <iomanip>
@@ -86,6 +87,17 @@ Depth depth(int cv_depth) {
 #ifndef FLAGCV_TEST_HIP
 cv::cuda::GpuMat comparator_view(const GpuMat& image, int type) {
   return {image.height(),image.width(),type,image.data(),static_cast<std::size_t>(image.row_pitch())};
+}
+
+bool bayer_input_aligned(const Case& item, const GpuMat& input) {
+  if (item.operator_name != "color")
+    return true;
+  const int code = item.code;
+  const bool bayer = (code >= cv::COLOR_BayerBG2BGR && code <= cv::COLOR_BayerGR2BGR) ||
+                     (code >= cv::COLOR_BayerBG2GRAY && code <= cv::COLOR_BayerGR2GRAY);
+  // OpenCV CUDA's 8U and 16U Bayer readers load rows as uchar4 and ushort2.
+  return !bayer || (reinterpret_cast<std::uintptr_t>(input.data()) % 4 == 0 &&
+                    input.row_pitch() % 4 == 0);
 }
 
 void require_matched_output_layout(std::string_view id, const GpuMat& candidate, std::size_t offset,
@@ -255,6 +267,17 @@ void run(const Case& item, Handle& handle, const flagcv_test::Stream& stream, [[
   live::candidate_only(item.id, actual, native);
 #else
   if (live::verify_only()) { live::verified(item.id); return; }
+  const auto candidate_only = [&](const std::string& reason) {
+    std::cout<<item.id<<",BASELINE_REFUSED,"<<std::quoted(reason)<<"\n";
+    for (int i=0; i<kSamples; ++i) {
+      const auto f=measure(actual,native,*events);
+      std::cout<<item.id<<",CANDIDATE_ONLY,"<<i<<",F,"<<f.wall<<",,"<<f.batch<<",,"<<f.event<<",,,,\n";
+    }
+  };
+  if (!bayer_input_aligned(item, input_view)) {
+    candidate_only("OpenCV CUDA Bayer requires a 4-byte-aligned source pointer and row pitch");
+    return;
+  }
   live::Image baseline_storage;
   if (initial.empty()) {
     baseline_storage.create(size,cpu.type());
@@ -284,11 +307,7 @@ void run(const Case& item, Handle& handle, const flagcv_test::Stream& stream, [[
     try { require_correct(item,input,native_result,cpu); }
     catch (const std::runtime_error&) { comparable=false; }
   } catch(const cv::Exception& error) {
-    std::cout<<item.id<<",BASELINE_REFUSED,"<<std::quoted(error.err)<<"\n";
-    for (int i=0; i<kSamples; ++i) {
-      const auto f=measure(actual,native,*events);
-      std::cout<<item.id<<",CANDIDATE_ONLY,"<<i<<",F,"<<f.wall<<",,"<<f.batch<<",,"<<f.event<<",,,,\n";
-    }
+    candidate_only(error.err);
     return;
   }
   for (int i=0; i<20; ++i) { actual(); comparison(); }
