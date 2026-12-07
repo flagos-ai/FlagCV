@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from statistics import median
 
-from workloads.core import OPERATORS, canonical, case_id, cpp_cases, python_cases
+from workloads.core import PYTHON_OPERATORS, canonical, case_id, cpp_cases, python_cases
 
 
 def _inventory(actual, expected, label):
@@ -56,9 +56,11 @@ def read_cpp(path):
 
 def read_python(path):
     report = json.loads(Path(path).read_text())
-    expected = {row["case_id"]: row for op in OPERATORS for _, row in python_cases(op)}
+    expected = {row["case_id"]: row for op in PYTHON_OPERATORS for _, row in python_cases(op)}
     rows = {}
-    for op in OPERATORS:
+    for op in PYTHON_OPERATORS:
+        if op not in report:
+            raise ValueError(f"{op}: missing Python benchmark suite")
         suite = report[op]
         if suite["result"] != "passed":
             raise ValueError(f"{op}: Python benchmark failed")
@@ -67,6 +69,8 @@ def read_python(path):
                 key = row["case_id"]
                 if key in rows:
                     raise ValueError(f"{key}: duplicate Python record")
+                if key not in expected or row["config"].get("op_name") != op:
+                    raise ValueError(f"{op}: unexpected Python record {key}")
                 if canonical(row["config"]) != canonical(expected[key]["config"]):
                     raise ValueError(f"{key}: Python workload configuration differs")
                 if row.get("accuracy_checked") is not True or not row.get("kernel_dispatch"):

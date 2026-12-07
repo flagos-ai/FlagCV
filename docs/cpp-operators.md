@@ -71,14 +71,17 @@ before the first use and keep them immutable while any kernel uses them.
   size. The batch overload takes independent byte pitches between images.
 - `cvtColorOutput` gives the size and channel count for allocation.
   `cvtColorTableKind` and `cvtColorTableData` identify the required table
-  payload. Use empty workspace for a table-free route.
+  payload. Use empty workspace for a table-free route. The [table instructions](../tables/cvtcolor/README.md)
+  describe generation and verification after installation.
 - `warpAffine` and `warpPerspective` take row-major matrices and default to
   forward mapping. `remap` documents the supported map formats. Initialize
   the destination for transparent borders.
 - `copyMakeBorder` treats the source as an isolated view unless the call
   supplies a matching `BorderParent`.
 - `GaussianBlur` and `filter2D` use prepared coefficient tables. The two-pass
-  Gaussian overload takes a separate intermediate image.
+  Gaussian overload takes a separate intermediate image. See
+  [Spatial Filters](spatial-filters.md) for the supported depth combinations and
+  coefficient and rounding semantics.
 - `threshold` returns a host-derived value in fixed modes. `thresholdAuto`
   leaves its selected value in device scratch. `thresholdAutoHost` waits
   for the supplied stream and copies the selected value to the host.

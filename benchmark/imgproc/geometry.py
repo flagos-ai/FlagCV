@@ -5,14 +5,13 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import statistics
 
 import cv2
 import numpy as np
 import torch
 import triton.testing
 
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES
+from helpers.benchmark_protocol import PROFILES
 import live_support as live
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -63,20 +62,9 @@ def make_image(host, y, x, row_alignment=1):
     image.copy_(torch.from_numpy(host))
     return image, view
 
-def validate(actual, expected):
-    geometry.output_check(actual.cpu().numpy(), expected)
+def validate(actual, expected, inter):
+    geometry.output_check(actual.cpu().numpy(), expected, bitwise=inter == 0)
 
-def measure(calls):
-    pairs = []
-    for cycle in range(profile.samples):
-        order = calls if cycle % 2 == 0 else calls[::-1]
-        pair = {"order": [name for name, _ in order]}
-        for name, invoke in order:
-            pair[name] = 1000 * triton.testing.do_bench(
-                invoke, warmup=profile.warmup_ms, rep=MEASUREMENT_MS, return_mode="median")
-        pairs.append(pair)
-    aggregate = statistics.median
-    return pairs, {name: aggregate(pair[name] for pair in pairs) for name, _ in calls}
 
 def run(row):
     depth, channels, inter, border, flag, layout = row["configuration"]
@@ -124,7 +112,7 @@ def run(row):
         kernels, source, target, inter, border, flag, coefficients=coefficients, maps=gmaps,
         layout=launch_layout, values=geometry.constants(host.dtype, geometry.VALUES), vector_c4=vector_c4)
     compiled = candidate()
-    validate(target, reference)
+    validate(target, reference, inter)
     guard = backing.cpu().numpy()
     guard[2:2+h,5:5+w] = 91
     if not np.all(guard == 91) or not np.array_equal(source.cpu().numpy(), host):
@@ -141,7 +129,7 @@ def run(row):
     if alias_request:
         launch["alias_request"] = alias_request
     if live.HIP or live.VERIFY_ONLY:
-        return dict(id=row["id"], **live.candidate_only(launch, candidate, profile, options.profile))
+        return dict(id=row["id"], **live.candidate_only(launch, candidate, profile))
     mode = (cv2.INTER_NEAREST, cv2.INTER_LINEAR, cv2.INTER_CUBIC, cv2.INTER_AREA)[inter]
     native_border = geometry.CV_BORDERS[border]
     src_cv, dst_cv = wrap(source), wrap(native_target)
@@ -167,7 +155,7 @@ def run(row):
             classification, supported = "NATIVE_LAYOUT_CHANGED", False
         else:
             try:
-                validate(native_target, reference)
+                validate(native_target, reference, inter)
             except AssertionError:
                 classification = "SEMANTICS_DIFFER"
     except cv2.error as exc:
@@ -175,7 +163,7 @@ def run(row):
     calls = [("flagcv", candidate)]
     if supported:
         calls.append(("opencv_cuda", native))
-    pairs, event = measure(calls)
+    pairs, event = live.measure(calls, profile)
     record = dict(id=row["id"], classification=classification, error=error, launch=launch,
                   pairs=pairs, event_us=event,
                   ratio=event["opencv_cuda"] / event["flagcv"] if classification == "COMPARABLE" else None)
@@ -184,7 +172,7 @@ def run(row):
         def reset_and_submit():
             target.copy_(background)
             candidate()
-        pair, event = measure([("flagcv", reset_and_submit)])
+        pair, event = live.measure([("flagcv", reset_and_submit)], profile)
         record["reset_included"] = dict(pairs=pair, event_us=event, ratio=None)
     return record
 

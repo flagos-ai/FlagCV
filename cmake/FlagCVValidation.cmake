@@ -5,12 +5,9 @@ set(FLAGCV_VALIDATION_HEADERS "${PROJECT_BINARY_DIR}/validation")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/helpers/tolerance.json")
 file(READ "${PROJECT_SOURCE_DIR}/helpers/tolerance.json" FLAGCV_TOLERANCE_JSON)
-foreach(width IN ITEMS 16 32)
-  foreach(tolerance IN ITEMS RTOL ATOL)
-    string(TOLOWER "${tolerance}" key)
-    string(JSON FLAGCV_FP${width}_${tolerance} GET
-      "${FLAGCV_TOLERANCE_JSON}" relative float${width} "${key}")
-  endforeach()
+foreach(width IN ITEMS 16 32 64)
+  string(JSON FLAGCV_FP${width}_EPSILON GET
+    "${FLAGCV_TOLERANCE_JSON}" floating float${width})
 endforeach()
 configure_file("${PROJECT_SOURCE_DIR}/tests/cpp/numerical_policy.hpp.in"
   "${FLAGCV_VALIDATION_HEADERS}/numerical_policy.hpp" @ONLY)

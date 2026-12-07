@@ -28,6 +28,11 @@ def kernel_config(request):
     if request["target"] not in TARGETS:
         raise ValueError(f"unsupported target {request['target']!r} for {PROVIDER}")
     tuning, num_warps, grid = compile_with_plan(request, FACTS)
+    if request["target"] == "hip:gfx936:64" and "PACK_C4" in tuning:
+        modes = {p["name"]: p["value"] for p in request["params"] if p["type"] == "constexpr"}
+        if modes["CN"] == 4 and modes["INTER"] == 2 and modes["BORDER"] == 1:
+            tuning["PACK_C4"] = True
+            num_warps = 1
     # gfx936 has 64 lanes per wave. A 128-element F32 C3 correlation
     # block uses two waves; other targets and data routes keep their plan.
     if (request["target"] == "hip:gfx936:64"

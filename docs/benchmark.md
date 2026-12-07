@@ -10,9 +10,12 @@ before timing, and the output buffers are preallocated. The Core workloads are
 shared by Python benchmarks and Optest recipes. The [operator table](operators.md)
 describes the public C++ API.
 
-The nine prepared Imgproc and border operators have an
-[installed benchmark](imgproc-live.md) with stable case IDs, Python Event
-measurements and separate public C++ measurements.
+The Python Core report covers 118 timing cases across the nine operators in
+[the Optest registry](../conf/operators.yaml). The C++ Core CSV covers 112
+explicit Handle cases across the original six operators and three additional
+`setDevice` timings. The public API lists 18 operators. The nine prepared
+Imgproc and border operators use the [installed Imgproc benchmark](#prepared-imgproc).
+The acceptance report records case counts per operator for Python and C++ Core.
 
 For native OpenCV CUDA comparisons, build the [OpenCV CUDA bridge](#opencv-cuda-bridge) first.
 
@@ -57,6 +60,39 @@ before sampling. `--diagnostics` adds host submission and batch measurements.
 Representative add, bitwise_not and flip cases also compare explicit Handle
 and convenience calls. Compare C++ results on the same device, with the same
 case, input range and timing protocol.
+
+## Prepared Imgproc
+
+The installed runner executes Python and C++ for the same case IDs and checks
+both against OpenCV CPU. Its default selection contains 10 representative cases
+covering all nine prepared operators. The [manifest](../benchmark/imgproc/cases.json)
+contains the wider inventory, including batch resize. Repeat `--case` to run
+a different selection.
+
+Build the device profile with `FLAGCV_BUILD_BENCHMARKS=ON` and set
+`FLAGCV_BENCHMARK_IMGPROC_BACKEND` to the selected backend. For exported source
+trees, set `FLAGCV_BENCHMARK_SOURCE_ID` to the exported Git tree ID. Install and
+move the prefix before running the verifier. Select one physical device and
+use a compatible Python and C++ OpenCV build. NVIDIA uses `CUDA_VISIBLE_DEVICES`
+with the GPU UUID. HIP uses the SDK's visibility setting and `--device-uuid`
+with that card's physical UUID.
+
+```bash
+prefix=/path/to/relocated/prefix
+data="$prefix/share/flagcv"
+PYTHONPATH="$data:$data/compiler:${PYTHONPATH:-}" \
+  python "$data/benchmark/imgproc_live.py" --prefix "$prefix" \
+  --backend nvidia --verify-only --output /tmp/imgproc-verify.json
+```
+
+Omit `--verify-only` to collect timing. Python uses the shared warmup and
+measurement budgets and the median of paired rounds. CUDA uses Triton
+`do_bench`. HIP uses current-stream Events around individual calls. The
+report names the timing protocols, retains the Python and C++ samples and
+reports speedups when the corresponding baseline passes correctness and
+matches the timing boundary. Run the default selection as part of
+`tools/check_merge.py` with `--prepared-imgproc`. The script links its report
+from `acceptance.json`.
 
 ## Baselines
 

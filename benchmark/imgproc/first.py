@@ -6,7 +6,6 @@ import os
 from functools import lru_cache
 import json
 from pathlib import Path
-import statistics
 
 import cv2
 import numpy as np
@@ -14,7 +13,8 @@ import torch
 import triton.testing
 
 from flagcv_codegen.triton_build import load_jit_function
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES
+from helpers.benchmark_protocol import PROFILES
+from helpers.tolerance import array_matches
 import live_support as live
 
 run = Path(__file__).resolve().parent
@@ -62,26 +62,12 @@ def wrap(tensor, depth):
 
 
 def compare(row, input, actual, ref):
-    if actual.shape != ref.shape:
-        return False
-    if row["depth"] != "32F":
-        return np.array_equal(actual,ref)
-    if row["op"]=="resize" and (row["mode"]==0 or input.shape==ref.shape):
-        return np.array_equal(actual.view(np.uint32),ref.view(np.uint32))
-    if row["op"]=="color" and row["code"] in (0,1,2,3,4,5,8,9):
-        return np.array_equal(actual.view(np.uint32),ref.view(np.uint32))
-    if not np.isfinite(actual).all():
-        return False
-    difference=np.abs(actual.astype(np.float64)-ref)
-    if row["op"]=="resize":
-        return bool(np.all(difference <= (0,4.948e-7,1.401e-6,8.419e-7)[row["mode"]]))
-    if row["op"]=="warp":
-        return bool(np.all(difference <= np.minimum(1e-4,5e-5*np.maximum(1.,np.abs(ref)))))
-    scale=np.max(np.abs(input),axis=-1) if input.ndim==3 else np.abs(input)
-    if ref.ndim==3:
-        scale=scale[...,None]
-    cap=8*2**-24*np.maximum(np.maximum(1.,np.abs(ref)),scale)
-    return bool(np.all(difference <= cap))
+    bitwise = (
+        (row["op"] == "resize" and (row["mode"] == 0 or input.shape == ref.shape))
+        or (row["op"] == "warp" and row["mode"] == cv2.INTER_NEAREST)
+        or (row["op"] == "color" and row["code"] in (0, 1, 2, 3, 4, 5, 8, 9))
+    )
+    return array_matches(actual, ref, bitwise=bitwise)
 
 
 cv2.setNumThreads(1)
@@ -195,7 +181,7 @@ def run_case(row):
         if not np.all(guard == 91) or not np.array_equal(b.cpu().numpy(), a):
             return dict(status="FLAGCV_GUARD_DIFF")
         if live.VERIFY_ONLY:
-            return live.candidate_only(launch, candidate, profile, args.profile)
+            return live.candidate_only(launch, candidate, profile)
         baseline_backing = torch.full_like(backing, 91)
         baseline_dst = live.matching_output_roi(actual, baseline_backing)
         initial_baseline = (initial if op == 1 else
@@ -235,20 +221,11 @@ def run_case(row):
                     classification = "SEMANTICS_DIFFER"
         except cv2.error as error:
             classification, diagnostic = "NATIVE_REFUSED", str(error)
-        pairs=[]
-        pair=(("flagcv",candidate),)
+        calls = [("flagcv", candidate)]
         if classification != "NATIVE_REFUSED":
-            pair += (("opencv_cuda",baseline),)
-        for i in range(profile.samples):
-            order=pair if i%2==0 else pair[::-1]
-            pair_sample={"order":[name for name,_ in order]}
-            for name,call in order:
-                pair_sample[name]=1000*triton.testing.do_bench(
-                    call,warmup=profile.warmup_ms,rep=MEASUREMENT_MS,return_mode="median")
-            pairs.append(pair_sample)
-        scorer=statistics.mean if args.profile=="default" else statistics.median
-        flagcv_us = scorer(p["flagcv"] for p in pairs)
-        native_us = scorer(p["opencv_cuda"] for p in pairs) if len(pair) == 2 else None
+            calls.append(("opencv_cuda", baseline))
+        pairs, event = live.measure(calls, profile)
+        flagcv_us, native_us = event["flagcv"], event.get("opencv_cuda")
         return dict(classification=classification, profile=profile.name, flagcv_us=flagcv_us,
                     opencv_cuda_us=native_us, ratio=native_us/flagcv_us if classification=="COMPARABLE" else None,
                     pairs=pairs, cuda_cpu_max_abs=native_difference, launch=launch, diagnostic=diagnostic, layouts=layouts)
@@ -259,13 +236,13 @@ def run_case(row):
 def hip_baseline(row, cpu, src, dst, reference, launch, candidate, layouts, guard_ok):
     baseline_path = os.environ.get("FLAGCV_IMGP_BASELINE_ADAPTER")
     if not baseline_path:
-        return live.candidate_only(launch, candidate, profile, args.profile)
+        return live.candidate_only(launch, candidate, profile)
     path = Path(baseline_path).resolve()
     comparer = dict(path=str(path), sha256=sha256(path.read_bytes()).hexdigest())
 
     def refused(reason):
         live.hip_runtime_path()
-        return dict(live.candidate_only(launch, candidate, profile, args.profile, reason),
+        return dict(live.candidate_only(launch, candidate, profile, reason),
                     comparer=comparer, layouts=layouts)
 
     import importlib.util
@@ -290,7 +267,7 @@ def hip_baseline(row, cpu, src, dst, reference, launch, candidate, layouts, guar
             return refused("baseline failed CPU check")
     except (cv2.error, ValueError, RuntimeError, ImportError, OSError) as error:
         return refused(f"baseline refused: {error}")
-    pairs, event = live.measure([("flagcv", candidate), ("baseline", baseline)], profile, args.profile)
+    pairs, event = live.measure([("flagcv", candidate), ("baseline", baseline)], profile)
     dependencies = [dict(path=str(p), sha256=sha256(p.read_bytes()).hexdigest())
                     for p in (Path(value).resolve() for value in getattr(adapter, "DEPENDENCIES", ()))]
     return dict(classification="COMPARABLE", launch=launch, candidate_verified=True, pairs=pairs,

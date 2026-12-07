@@ -4,7 +4,6 @@ from pathlib import Path
 from functools import lru_cache
 import json
 import os
-import statistics
 
 import cv2
 import numpy as np
@@ -12,7 +11,7 @@ import torch
 import triton.testing
 
 from flagcv_codegen.triton_build import load_jit_function
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES
+from helpers.benchmark_protocol import PROFILES
 import live_support as live
 
 run=Path(__file__).resolve().parent
@@ -104,7 +103,7 @@ def run_case(row):
                     target=req["target"],code_sha256=live.artifact(compiled),num_warps=compiled.metadata.num_warps,
                     num_stages=compiled.metadata.num_stages,enable_fp_fusion=compiled.metadata.enable_fp_fusion)
         if live.HIP or live.VERIFY_ONLY:
-            return dict(flagcv_launches=1, **live.candidate_only(launch, candidate, profile, args.profile))
+            return dict(flagcv_launches=1, **live.candidate_only(launch, candidate, profile))
         views=[(wrap(source[i],cn),wrap(other[i],cn)) for i in range(n)]
         def baseline():
             for s,d in views:
@@ -119,20 +118,11 @@ def run_case(row):
                 native_delta=int(np.max(np.abs(other.cpu().numpy().astype(np.int32)-expected)))
         except cv2.error as error:
             diagnostic = str(error)
-        pairs=[]
-        for i in range(profile.samples):
-            loops=(("flagcv",candidate),)
-            if diagnostic is None:
-                loops += (("opencv_cuda",baseline),)
-            if i%2: loops=loops[::-1]
-            pair={}
-            for name,f in loops:
-                pair[name]=1000*triton.testing.do_bench(f,warmup=profile.warmup_ms,
-                       rep=MEASUREMENT_MS,return_mode="median")
-            pairs.append(pair)
-        scorer = statistics.mean if args.profile=="default" else statistics.median
-        flag = scorer(p["flagcv"] for p in pairs)
-        native_us = scorer(p["opencv_cuda"] for p in pairs) if diagnostic is None else None
+        calls = [("flagcv", candidate)]
+        if diagnostic is None:
+            calls.append(("opencv_cuda", baseline))
+        pairs, event = live.measure(calls, profile)
+        flag, native_us = event["flagcv"], event.get("opencv_cuda")
         classification = "NATIVE_REFUSED" if diagnostic else "COMPARABLE" if native_delta == 0 else "SEMANTICS_DIFFER"
         return dict(classification=classification, pairs=pairs, flagcv_us=flag, opencv_cuda_us=native_us,
                     ratio=native_us/flag if classification=="COMPARABLE" else None,

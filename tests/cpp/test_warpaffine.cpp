@@ -66,11 +66,9 @@ cv::Mat cpu_warp(const cv::Mat& src, const cv::Mat& initial, const AffineMatrix&
   return wide(rect);
 }
 
-void compare_pixels(const cv::Mat& got, const cv::Mat& ref) {
-  if (ref.depth() != CV_32F) {
-    if (!bytes_equal(got, ref))
-      throw std::runtime_error("integer pixels differ, max abs " +
-                               std::to_string(cv::norm(got, ref, cv::NORM_INF)));
+void compare_pixels(const cv::Mat& got, const cv::Mat& ref, bool bitwise, bool directed) {
+  require(flagcv_test::pixels_match(got, ref, bitwise), "warpAffine output differs");
+  if (!directed) {
     return;
   }
   for (int y = 0; y < ref.rows; ++y) {
@@ -85,7 +83,7 @@ void compare_pixels(const cv::Mat& got, const cv::Mat& ref) {
 
 void run_case(flagcv::Handle& handle, const Stream& stream, int type, cv::Size source_size,
               cv::Size destination_size, const AffineMatrix& matrix, Mode mode,
-              BorderMode border, const BorderValue& value, bool inverse) {
+              BorderMode border, const BorderValue& value, bool inverse, bool directed = false) {
   Image src(source_size.height, source_size.width, type, 3, 2, 5);
   Image dst(destination_size.height, destination_size.width, type, 5, 3, 2);
   cv::RNG rng(820);
@@ -101,7 +99,7 @@ void run_case(flagcv::Handle& handle, const Stream& stream, int type, cv::Size s
                      border.flagcv, value, inverse, stream.value);
   const cv::Mat got = dst.download(stream);
   require(bytes_equal(src.host, src.download(stream)), "warpAffine changed its input");
-  compare_pixels(got(dst.roi), reference);
+  compare_pixels(got(dst.roi), reference, mode.flagcv == Interpolation::kNearest, directed);
   cv::Mat checked = got.clone();
   dst.pixels().copyTo(checked(dst.roi));
   require(bytes_equal(checked, dst.host), "warpAffine wrote outside its destination ROI");
@@ -114,19 +112,19 @@ void check_cubic_constant_fringe(flagcv::Handle& handle, const Stream& stream) {
   const BorderMode constant{Border::kConstant, cv::BORDER_CONSTANT};
   for (const AffineMatrix& matrix : {AffineMatrix{0, 0, -2.2, 0, 0, 0},
                                      AffineMatrix{0, 0, 0, 0, 0, -2.2}}) {
-    run_case(handle, stream, CV_32FC1, {4, 4}, {37, 1}, matrix, cubic, constant, {10000}, true);
+    run_case(handle, stream, CV_32FC1, {4, 4}, {37, 1}, matrix, cubic, constant, {10000}, true, true);
   }
   for (const AffineMatrix& matrix : {AffineMatrix{1, 0, -3.2, 0, 1, 0},
                                      AffineMatrix{1, 0, 0, 1, 1, -3.2}}) {
-    run_case(handle, stream, CV_32FC1, {4, 4}, {37, 1}, matrix, cubic, constant, {10000}, true);
+    run_case(handle, stream, CV_32FC1, {4, 4}, {37, 1}, matrix, cubic, constant, {10000}, true, true);
   }
   for (int width : {5, 65, 133}) {
     const AffineMatrix tail{1, 0, -(width - 1) - 2.2, 0, 1, 0};
-    run_case(handle, stream, CV_32FC1, {4, 4}, {width, 1}, tail, cubic, constant, {10000}, true);
+    run_case(handle, stream, CV_32FC1, {4, 4}, {width, 1}, tail, cubic, constant, {10000}, true, true);
   }
   for (int width : {1, 3, 129, 130, 131}) {
     const AffineMatrix padded{0, 0, -3.2, 0, 1, 0};
-    run_case(handle, stream, CV_32FC1, {4, 4}, {width, 1}, padded, cubic, constant, {10000}, true);
+    run_case(handle, stream, CV_32FC1, {4, 4}, {width, 1}, padded, cubic, constant, {10000}, true, true);
   }
 }
 

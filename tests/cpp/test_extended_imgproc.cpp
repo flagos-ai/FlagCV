@@ -87,7 +87,7 @@ void range_case(flagcv::Handle& handle, const Stream& stream, int w, int h, int 
   call();
   cuda_check(cudaMemcpyAsync(actual.data,output_gpu.ptr,actual.total(),cudaMemcpyDeviceToHost,stream.value));
   stream.wait();
-  require(cv::norm(actual,ref,cv::NORM_INF)==0, "inRange differs from CPU");
+  require(flagcv_test::pixels_match(actual, ref), "inRange differs from CPU");
   reject([&] { flagcv::inRange(handle,src,low,upper,src,stream.value); });
   time_case("inRange", "inRange-"+std::to_string(w)+"x"+std::to_string(h)+"-"+std::to_string(depth), call, stream);
 }
@@ -130,7 +130,7 @@ void blob_case(flagcv::Handle& handle, const Stream& stream, int w, int h, bool 
               ? converted.at<cv::Vec3f>(y-top,x-left)[2-c] : float(params.value[2-c]);
           const auto expected=(v-params.mean[c])*params.scale[c];
           const auto got = output.at<float>((3*n+c)*params.height+y,x);
-          if (!std::isfinite(got) || std::abs(got-expected) > 2e-5)
+          if (!flagcv_test::floating_matches(got, expected, flagcv_test::float32_epsilon))
             throw std::runtime_error("blob differs from CPU at " + std::to_string(w) + "x" +
                 std::to_string(h) + " depth=" + std::to_string(depth) + " letterbox=" +
                 std::to_string(letterbox) + " x=" + std::to_string(x) + " y=" + std::to_string(y) +

@@ -87,39 +87,17 @@ def plan_warp_affine(request, facts):
 def plan_projective(request, facts):
     # Row tiles keep output writes contiguous across the subgroup.
     block, warps = 64, min(4, facts["max_warps"])
-    if request["backend"] == "amd" and request["target"].split(":")[1] == "gfx1100":
-        modes = {p["name"]: p["value"] for p in request["params"] if p["type"] == "constexpr"}
-        inter, border, channels = modes["INTER"], modes["BORDER"], modes["CN"]
-        layout = modes.get("LAYOUT", -1)
-        if inter == 2 and channels == 4 and border not in (0, 5):
-            block, warps = 256, 4
-        elif inter == 2 and channels != 1:
-            block, warps = 128, 4
-        elif inter == 1 and layout >= 2:
-            block, warps = 64, 2
-        elif inter == 1 and layout >= 0 and border == 5:
-            block, warps = 256, 4
-        elif inter == 0 and layout >= 0:
-            block, warps = 128, 4
-        else:
-            block, warps = 128, 2
-    modes = {p["name"]: p["value"] for p in request["params"] if p["type"] == "constexpr"}
-    pack_scope = (request["backend"] == "hygon" and request["target"] == "hip:gfx936:64"
-                  and modes["CN"] == 4 and modes["INTER"] == 2 and modes["BORDER"] == 1)
-    if pack_scope:
-        warps = 1
     col_limit = 65535 if facts["triton_backend"] in ("cuda", "hip") else 0
     grid = [{"product": ["dst_h"], "block": 1},
             {"product": ["dst_w"], "block": block}, 1]
     if col_limit:
         grid[1]["limit"] = col_limit
         grid[2] = {"product": ["dst_w"], "block": block * col_limit}
-    tuning = {"BLOCK": block, "COL_GRID_LIMIT": col_limit, "PACK_C4": pack_scope}
+    tuning = {"BLOCK": block, "COL_GRID_LIMIT": col_limit, "PACK_C4": False}
     if request["kernel"] == "remap":
         tuning["FAST_INTERIOR"] = False
     if request["kernel"] in ("warp_perspective", "warp_perspective_c4"):
-        tuning["VECTOR_C4"] = (request["kernel"] == "warp_perspective_c4" and
-                               request["backend"] == "amd" and request["target"] == "hip:gfx1100:32")
+        tuning["VECTOR_C4"] = False
     return tuning, warps, grid
 
 
@@ -177,13 +155,7 @@ def plan_threshold_clear(request, facts):
 
 
 def plan_threshold_select(request, facts):
-    params = {param["name"]: param.get("value") for param in request["params"]}
-    gfx1100 = request["backend"] == "amd" and request["target"] == "hip:gfx1100:32"
-    sm90 = request["backend"] == "nvidia" and request["target"] == "cuda:90:32"
-    return {
-        "OTSU_TILE": 32 if (gfx1100 or sm90) and params["BINS"] == 65536 and not params["TRIANGLE"] else 0,
-        "TRIANGLE_VECTOR": gfx1100 and bool(params["TRIANGLE"]),
-    }, 1, [1, 1, 1]
+    return {"OTSU_TILE": 0, "TRIANGLE_VECTOR": False}, 1, [1, 1, 1]
 
 
 def plan_spatial_filter(request, facts):
@@ -198,11 +170,6 @@ def plan_spatial_filter(request, facts):
 
 
 def plan_gaussian_f32_local(request, facts):
-    if request["backend"] == "amd" and request["target"] == "hip:gfx1100:32":
-        tuning = {"BLOCK": 64, "TILE_Y": 16}
-        grid = [{"product": ["width", "CHANNELS"], "block": tuning["BLOCK"]},
-                {"product": ["height"], "block": tuning["TILE_Y"]}, 1]
-        return tuning, 4, grid
     tuning, warps, grid = plan_spatial_filter(request, facts)
     return {**tuning, "TILE_Y": 0}, warps, grid
 
@@ -235,7 +202,7 @@ PLANS["filter2d_u16_exact"] = plan_spatial_filter
 
 
 def plan_gaussian_3x3(request, facts):
-    rows, block = (4, 256) if request["backend"] == "nvidia" else (2, 128)
+    rows, block = 2, 128
     grid = [{"product": ["height", "row_values"], "factor_blocks": [rows, block], "block": 1}, 1, 1]
     return {"BLOCK": block, "ROWS": rows}, min(4, facts["max_warps"]), grid
 
@@ -258,9 +225,7 @@ def plan_blob(request, facts):
 def plan_contours(request, facts):
     if request["kernel"] == "contour_candidates":
         return {"MASK_BLOCK": 8}, min(4, facts["max_warps"]), [{"product": ["height", "groups"], "block": 8}, 1, 1]
-    groups = next(p["value"] for p in request["params"] if p["name"] == "groups")
-    warps = 8 if request["target"] == "cuda:90:32" and groups >= 7 else 4
-    return {}, min(warps, facts["max_warps"]), [1, 1, 1]
+    return {}, min(4, facts["max_warps"]), [1, 1, 1]
 
 
 PLANS["in_range"] = plan_in_range

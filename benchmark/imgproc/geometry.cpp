@@ -43,24 +43,9 @@ cv::cuda::GpuMat view_cuda(const Image& image) {
           static_cast<std::size_t>(view.row_pitch())};
 }
 
-bool matches(const cv::Mat& actual, const cv::Mat& expected) {
-  if (actual.type() != expected.type() || actual.size() != expected.size()) return false;
-  if (actual.depth() != CV_32F) return bytes_equal(actual, expected);
-  for (int y = 0; y < actual.rows; ++y) {
-    const auto* a = actual.ptr<float>(y);
-    const auto* b = expected.ptr<float>(y);
-    for (int x = 0; x < actual.cols * actual.channels(); ++x) {
-      if (a[x] == b[x] || (std::isnan(a[x]) && std::isnan(b[x]))) continue;
-      if (!std::isfinite(a[x]) || !std::isfinite(b[x]) ||
-          std::abs(double(a[x]) - b[x]) > std::min(1e-4, 5e-5 * std::max(1.0, std::abs(double(b[x])))))
-        return false;
-    }
-  }
-  return true;
-}
 
 void benchmark(const Stream& stream, const Image& dst, const cv::Mat& reference,
-               const std::string& id, bool transparent, const Submit& candidate,
+               const std::string& id, bool transparent, bool bitwise, const Submit& candidate,
                const std::function<void(cv::cuda::GpuMat&)>& native) {
   Image baseline(dst.roi.height, dst.roi.width, dst.host.type());
   dst.pixels().copyTo(baseline.host);
@@ -74,7 +59,7 @@ void benchmark(const Stream& stream, const Image& dst, const cv::Mat& reference,
     stream.wait();
     if (output.data != expected_pointer || output.size() != reference.size())
       classification = "NATIVE_LAYOUT_CHANGED";
-    else if (!matches(baseline.download(stream), reference))
+    else if (!flagcv_test::pixels_match(baseline.download(stream), reference, bitwise))
       classification = "SEMANTICS_DIFFER";
   } catch (const cv::Exception& error) {
     classification = "NATIVE_REFUSED";
@@ -173,12 +158,12 @@ void measure_case(flagcv::Handle& handle, const flagcv_test::Stream& stream, con
     };
 #endif
     candidate();
-    check(src, dst, stream, ref);
+    check(src, dst, stream, ref, item.interpolation == 0);
 #ifdef FLAGCV_TEST_HIP
     live::candidate_only(item.id,candidate,stream.value);
 #else
     if (live::verify_only()) live::verified(item.id);
-    else benchmark(stream, dst, ref, item.id, item.border == 5, candidate, native);
+    else benchmark(stream, dst, ref, item.id, item.border == 5, item.interpolation == 0, candidate, native);
 #endif
     return;
   }
@@ -215,12 +200,12 @@ void measure_case(flagcv::Handle& handle, const flagcv_test::Stream& stream, con
   };
 #endif
   candidate();
-  check(src, dst, stream, ref);
+  check(src, dst, stream, ref, item.interpolation == 0);
 #ifdef FLAGCV_TEST_HIP
   live::candidate_only(item.id,candidate,stream.value);
 #else
   if (live::verify_only()) live::verified(item.id);
-  else benchmark(stream, dst, ref, item.id, item.border == 5, candidate, native);
+  else benchmark(stream, dst, ref, item.id, item.border == 5, item.interpolation == 0, candidate, native);
 #endif
 }
 }

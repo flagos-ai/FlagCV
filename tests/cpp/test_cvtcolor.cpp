@@ -59,9 +59,9 @@ class Tables {
 };
 
 void compare(const Case& entry, const cv::Mat& source, const cv::Mat& actual,
-             const cv::Mat& expected) {
-  if (entry.depth != CV_32F || entry.bit_copy) {
-    require(bytes_equal(actual, expected), "cvtColor bits differ");
+             const cv::Mat& expected, bool directed) {
+  require(flagcv_test::pixels_match(actual, expected, entry.bit_copy), "cvtColor output differs");
+  if (!directed || entry.depth != CV_32F || entry.bit_copy) {
     return;
   }
   require(actual.size() == expected.size() && actual.type() == expected.type(),
@@ -119,7 +119,7 @@ void run_case(flagcv::Handle& handle, Tables& tables, const Stream& upload, cons
   dst.upload(stream.value);
   flagcv::cvtColor(handle, src.view(), dst.view(), entry.code, workspace, stream.value);
   auto received = dst.download(stream);
-  compare(entry, src.pixels(), received(dst.roi), expected);
+  compare(entry, src.pixels(), received(dst.roi), expected, large_float);
   require(bytes_equal(src.host, src.download(stream)), "cvtColor changed the input");
   dst.pixels().copyTo(received(dst.roi));
   require(bytes_equal(received, dst.host), "cvtColor wrote outside the destination ROI");

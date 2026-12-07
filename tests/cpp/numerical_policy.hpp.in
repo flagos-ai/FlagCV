@@ -3,9 +3,21 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
+
 namespace flagcv_test {
-inline constexpr double float16_rtol = @FLAGCV_FP16_RTOL@;
-inline constexpr double float16_atol = @FLAGCV_FP16_ATOL@;
-inline constexpr double float32_rtol = @FLAGCV_FP32_RTOL@;
-inline constexpr double float32_atol = @FLAGCV_FP32_ATOL@;
+inline constexpr double float16_epsilon = @FLAGCV_FP16_EPSILON@;
+inline constexpr double float32_epsilon = @FLAGCV_FP32_EPSILON@;
+inline constexpr double float64_epsilon = @FLAGCV_FP64_EPSILON@;
+
+inline bool within_error(double actual, double expected, double limit) {
+  return actual == expected || (std::isnan(actual) && std::isnan(expected)) ||
+         (std::isfinite(actual) && std::isfinite(expected) &&
+          std::abs(actual - expected) <= limit);
+}
+
+inline bool floating_matches(double actual, double expected, double epsilon) {
+  return within_error(actual, expected, epsilon * std::max(1.0, std::abs(expected)));
+}
 }  // namespace flagcv_test

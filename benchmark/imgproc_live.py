@@ -345,6 +345,11 @@ def run_live(prefix, cases, profile, summary, *, backend=None, verify_only=False
                   extra_manifest_sha256=hashlib.sha256(case_manifest.read_bytes()).hexdigest() if case_manifest else None,
                   requested_case_groups=requested_groups,
                   python_profile=None if verify_only else profile,
+                  python_timing_protocol=None if verify_only else (
+                      "flagcv-imgproc-hip-current-stream-event-median/1" if hip else PROFILES[profile].name),
+                  cpp_timing_protocol=None if verify_only else (
+                      "flagcv-imgproc-hip-event-and-sync-wall/1" if hip else
+                      "flagcv-imgproc-cuda-batched-event-and-sync-wall/1"),
                   cache_policy=None if verify_only else "warm buffers without L2 flush" if hip else "installed Triton do_bench",
                   rows=[])
     failed = []

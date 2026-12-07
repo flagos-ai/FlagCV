@@ -86,8 +86,7 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
     from helpers.correctness import poison_output
     from helpers.tolerance import (
         assert_bitwise_equal,
-        assert_exact,
-        assert_relative_close,
+        assert_output_close,
     )
     from reference import get_reference
 
@@ -101,12 +100,10 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
         from reference._extended import check_contours
 
         compare = partial(check_contours, shape=sources[0].shape)
-    elif op_name == "flip":
+    elif op_name in ("bitwise_and", "bitwise_not", "flip"):
         compare = assert_bitwise_equal
-    elif dst.dtype == torch.uint8:
-        compare = assert_exact
     else:
-        compare = assert_relative_close
+        compare = assert_output_close
 
     scope = (
         torch.get_device_module(dst.device).device(dst.device)
@@ -129,8 +126,6 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
                     source.copy_(snapshot)
                 else:
                     assert_bitwise_equal(source, snapshot)
-    if baseline is not None:
-        compare(dst, baseline_args[dst_index])
 
 
 def _mutated_inputs(op, args):

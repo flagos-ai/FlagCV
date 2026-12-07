@@ -157,19 +157,10 @@ def map_inputs(height, width, relative, layout, x_values=None, y_values=None):
     return (integer, frac), 2
 
 
-def output_check(actual, expected):
-    import numpy as np
+def output_check(actual, expected, *, bitwise=False):
+    from helpers.tolerance import array_matches
 
-    if expected.dtype.kind != "f":
-        np.testing.assert_array_equal(actual, expected)
-        return
-    finite = np.isfinite(expected)
-    np.testing.assert_array_equal(np.isnan(actual), np.isnan(expected))
-    np.testing.assert_array_equal(np.isposinf(actual), np.isposinf(expected))
-    np.testing.assert_array_equal(np.isneginf(actual), np.isneginf(expected))
-    error = np.abs(actual[finite].astype(np.float64) - expected[finite])
-    bound = np.minimum(1e-4, 5e-5 * np.maximum(1.0, np.abs(expected[finite])))
-    assert (error <= bound).all(), (error.max(), np.count_nonzero(error > bound))
+    assert array_matches(actual, expected, bitwise=bitwise), "geometry output differs from the CPU reference"
 
 
 @pytest.fixture(scope="session")
@@ -227,7 +218,7 @@ def test_geometry(device_geometry, depth, channels, inter, border, flag, layout)
         call()
     torch.cuda.synchronize()
     got = t.cpu().numpy()
-    output_check(got[2:13, 5:136], expected)
+    output_check(got[2:13, 5:136], expected, bitwise=inter == 0)
     got[2:13, 5:136] = dst
     np.testing.assert_array_equal(got.view("uint8"), dst_host.view("uint8"))
     np.testing.assert_array_equal(s.cpu().numpy().view("uint8"), src_host.view("uint8"))
@@ -261,7 +252,7 @@ def test_cubic_nonfinite(device_geometry, border, pixel, width, coordinate, rema
     import torch
 
     src = np.full((1, 1, 1), pixel, np.float32)
-    initial = np.full((1, width, 1), 13, np.float32)
+    initial = np.full((1, width, 1), -0.0 if border == 5 else 13.0, np.float32)
     mapping = np.zeros((1, width, 2), np.float32)
     mapping[..., 0] = coordinate
     matrix = (0., 0., coordinate, 0., 0., 0., 0., 0., 1.)
@@ -272,7 +263,7 @@ def test_cubic_nonfinite(device_geometry, border, pixel, width, coordinate, rema
     dst = torch.from_numpy(initial).cuda()
     native_candidate(device_geometry, s, dst, 2, border, not remap, None if remap else matrix,
                      tuple(torch.from_numpy(a).cuda() for a in maps), values=(7., 0., 0., 0.))()
-    output_check(dst.cpu().numpy(), reference)
+    output_check(dst.cpu().numpy(), reference, bitwise=border == 5)
 
 
 def test_cubic_transparent_group_inlier(device_geometry):

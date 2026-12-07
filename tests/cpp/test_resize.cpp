@@ -60,12 +60,12 @@ cv::Mat reference(const cv::Mat& src, Size size, const ResizeOptions& options) {
 }
 
 void compare(const cv::Mat& actual, const cv::Mat& expected, Interpolation mode,
-             bool copy = false) {
+             bool copy = false, bool directed = false) {
   require(actual.size() == expected.size() && actual.type() == expected.type(),
           "resize result layout differs");
   if (expected.depth() == CV_8U || mode == Interpolation::kNearest || copy) {
     require(bytes_equal(actual, expected), "resize pixel bits differ");
-  } else {
+  } else if (directed) {
     const double bound = mode == Interpolation::kLinear ? 4.948e-7 :
         mode == Interpolation::kCubic ? 1.401e-6 : 8.419e-7;
     for (int y = 0; y < expected.rows; ++y) {
@@ -78,12 +78,14 @@ void compare(const cv::Mat& actual, const cv::Mat& expected, Interpolation mode,
         require(error <= bound, "resize FP32 delta " + std::to_string(error));
       }
     }
+  } else {
+    require(flagcv_test::pixels_match(actual, expected), "resize output differs from the CPU reference");
   }
 }
 
 void compare_roi(const Image& image, cv::Mat actual, const cv::Mat& expected,
-                 Interpolation mode, bool copy = false) {
-  compare(actual(image.roi), expected, mode, copy);
+                 Interpolation mode, bool copy = false, bool directed = false) {
+  compare(actual(image.roi), expected, mode, copy, directed);
   image.pixels().copyTo(actual(image.roi));
   require(bytes_equal(actual, image.host), "resize wrote outside its destination ROI");
 }
@@ -111,8 +113,8 @@ void run_case(flagcv::Handle& handle, const Stream& native, const Stream& second
   flagcv::resize(handle, src.view(), one.view(), plan, tables.view(), native.value);
   flagcv::resize(handle, src.view(), two.view(), plan, tables.view(), second.value);
   const bool copy = in.width == out.width && in.height == out.height;
-  compare_roi(one, one.download(native), oracle, options.interpolation, copy);
-  compare_roi(two, two.download(second), oracle, options.interpolation, copy);
+  compare_roi(one, one.download(native), oracle, options.interpolation, copy, true);
+  compare_roi(two, two.download(second), oracle, options.interpolation, copy, true);
   require(bytes_equal(src.host, src.download(native)), "resize changed its source bytes");
 }
 
@@ -123,7 +125,7 @@ void check_float_comparator() {
   try {
     compare(invalid, expected, Interpolation::kLinear);
   } catch (const std::runtime_error& error) {
-    require(std::string_view(error.what()) == "resize finite-input comparison found a nonfinite pixel",
+    require(std::string_view(error.what()) == "resize output differs from the CPU reference",
             "resize comparator rejected the injected NaN for the wrong reason");
     // The same bits are legal for a COPY, including the NaN payload.
     compare(invalid, invalid.clone(), Interpolation::kLinear, true);

@@ -53,31 +53,13 @@ void initialize(Image& image, cv::RNG& rng) {
   buffer.convertTo(image.host, image.host.depth());
 }
 
-bool matches(const cv::Mat& actual, const cv::Mat& oracle, double tolerance) {
-  if (actual.size() != oracle.size() || actual.type() != oracle.type()) return false;
-  if (!tolerance) return bytes_equal(actual, oracle);
-  cv::Mat a, b;
-  actual.convertTo(a, CV_64F);
-  oracle.convertTo(b, CV_64F);
-  for (int y = 0; y < a.rows; ++y) {
-    const auto* lhs = a.ptr<double>(y);
-    const auto* rhs = b.ptr<double>(y);
-    for (int x = 0; x < a.cols * a.channels(); ++x) {
-      if (lhs[x] == rhs[x] || (std::isnan(lhs[x]) && std::isnan(rhs[x]))) continue;
-      if (!std::isfinite(lhs[x]) || !std::isfinite(rhs[x]) ||
-          std::abs(lhs[x] - rhs[x]) > tolerance * std::max(1.0, std::abs(rhs[x])))
-        return false;
-    }
-  }
-  return true;
-}
 
 void validate_candidate(const std::string& id, const Image& src, const Image& dst,
                         const cv::Mat& expected, const NativeStream& stream, const Call& candidate,
-                        double tolerance, double scalar) {
+                        bool bitwise, double scalar) {
   const auto got_scalar = candidate();
   auto received = dst.download(stream);
-  if ((!std::isnan(scalar) && got_scalar != scalar) || !matches(received(dst.roi), expected, tolerance))
+  if ((!std::isnan(scalar) && got_scalar != scalar) || !flagcv_test::pixels_match(received(dst.roi), expected, bitwise))
     throw std::runtime_error(id + ": CANDIDATE_CPU_DIFFER");
   dst.pixels().copyTo(received(dst.roi));
   if (!bytes_equal(received, dst.host))
@@ -116,8 +98,8 @@ Times measure(const Call& work, const NativeStream& stream, const Events& events
 void timing(const std::string& id, const Image& src, const Image& dst, const Image& baseline,
             const cv::Mat& expected, const NativeStream& stream, const Events* events,
             const Call& candidate, const Call& other, cv::cuda::GpuMat& output,
-            double tolerance, double scalar = no_scalar, bool host_result = false) {
-  validate_candidate(id, src, dst, expected, stream, candidate, tolerance, scalar);
+            bool bitwise, double scalar = no_scalar, bool host_result = false) {
+  validate_candidate(id, src, dst, expected, stream, candidate, bitwise, scalar);
   if (live::verify_only()) { live::verified(id); return; }
   std::string category = "COMPARABLE";
   bool native_admitted = true;
@@ -129,7 +111,7 @@ void timing(const std::string& id, const Image& src, const Image& dst, const Ima
       category = "NATIVE_LAYOUT_CHANGED";
       native_admitted = false;
     } else if ((!std::isnan(scalar) && scalar_cuda != scalar) ||
-               !matches(baseline.download(stream)(baseline.roi), expected, tolerance)) {
+               !flagcv_test::pixels_match(baseline.download(stream)(baseline.roi), expected, bitwise)) {
       category = "SEMANTICS_DIFFER";
     }
   } catch (const cv::Exception& exc) {
@@ -159,8 +141,8 @@ void timing(const std::string& id, const Image& src, const Image& dst, const Ima
 
 #else
 void timing(const std::string& id, const Image& src, const Image& dst, const cv::Mat& expected, const NativeStream& stream,
-            const Call& candidate, double tolerance, double scalar = no_scalar, bool host_result = false) {
-  validate_candidate(id, src, dst, expected, stream, candidate, tolerance, scalar);
+            const Call& candidate, bool bitwise, double scalar = no_scalar, bool host_result = false) {
+  validate_candidate(id, src, dst, expected, stream, candidate, bitwise, scalar);
   live::candidate_only(id, candidate, stream.value, host_result);
 }
 #endif
@@ -218,9 +200,9 @@ void copy_sample(Arguments ctx, int width, int height, int depth, int channels, 
   const auto id = "copy-" + std::to_string(width) + "-" + std::to_string(height) + "-" +
                   std::to_string(type) + "-" + std::to_string(border);
 #ifdef FLAGCV_TEST_HIP
-  timing(id, src, dst, expected, ctx.stream, candidate, 0);
+  timing(id, src, dst, expected, ctx.stream, candidate, true);
 #else
-  timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate, native, output, 0);
+  timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate, native, output, true);
 #endif
 }
 
@@ -264,9 +246,9 @@ void threshold_sample(Arguments ctx, int width, int height, int depth, int chann
   const auto id = "threshold-" + std::to_string(width) + "-" + std::to_string(height) + "-" +
                   std::to_string(type) + "-" + std::to_string(mode) + "-" + std::to_string(automatic);
 #ifdef FLAGCV_TEST_HIP
-  timing(id, src, dst, expected, ctx.stream, candidate, 0, returned, automatic != 0);
+  timing(id, src, dst, expected, ctx.stream, candidate, true, returned, automatic != 0);
 #else
-  timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate, native, output, 0, returned, automatic != 0);
+  timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate, native, output, true, returned, automatic != 0);
 #endif
 }
 
@@ -290,7 +272,6 @@ void spatial_sample(Arguments ctx, int width, int height, int depth, int channel
   const auto id = std::string(gaussian ? "gauss" : "filter") + "-" + std::to_string(width) + "-" +
                   std::to_string(height) + "-" + std::to_string(type) + "-" + std::to_string(kernel) +
                   "-" + std::to_string(border) + "-" + std::to_string(two_pass);
-  const double tolerance = depth == CV_32F ? 2e-5 : depth == CV_64F ? 4e-12 : 0;
 #ifndef FLAGCV_TEST_HIP
   cv::Ptr<cv::cuda::Filter> native_plan;
 #endif
@@ -320,9 +301,9 @@ void spatial_sample(Arguments ctx, int width, int height, int depth, int channel
     };
 #endif
 #ifdef FLAGCV_TEST_HIP
-    timing(id, src, dst, expected, ctx.stream, candidate, tolerance);
+    timing(id, src, dst, expected, ctx.stream, candidate, false);
 #else
-    timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate, native, output, tolerance);
+    timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate, native, output, false);
 #endif
   } else {
     cv::Mat coefficients(kernel, kernel, CV_64F);
@@ -344,9 +325,9 @@ void spatial_sample(Arguments ctx, int width, int height, int depth, int channel
     };
 #endif
 #ifdef FLAGCV_TEST_HIP
-    timing(id, src, dst, expected, ctx.stream, candidate, tolerance);
+    timing(id, src, dst, expected, ctx.stream, candidate, false);
 #else
-    timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate, native, output, tolerance);
+    timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate, native, output, false);
 #endif
   }
 }

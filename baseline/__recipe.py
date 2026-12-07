@@ -9,7 +9,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from adapters.opencv_cuda import prepare  # noqa: E402
-from helpers.tolerance import assert_bitwise_equal, assert_exact, assert_relative_close  # noqa: E402
+from helpers.tolerance import assert_bitwise_equal, assert_output_close  # noqa: E402
 from reference import get_reference  # noqa: E402
 from workloads.core import python_cases, shape_key  # noqa: E402
 
@@ -46,8 +46,8 @@ def recipe(workload):
         got = get_reference(op, dst.device)(*args[:dst_index], expected, *args[dst_index + 1:])
         prepared = prepare(op, args)
         try:
-            compare = (assert_bitwise_equal if op == "flip" else
-                       assert_exact if dst.dtype == torch.uint8 else assert_relative_close)
+            compare = (assert_bitwise_equal if op in ("flip", "bitwise_and", "bitwise_not")
+                       else assert_output_close)
             if dst.dtype == torch.uint8:
                 dst.copy_(got ^ 0x80)
             else:

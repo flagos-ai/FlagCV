@@ -57,24 +57,9 @@ class Table {
 };
 
 void compare(const cv::Mat& actual, const cv::Mat& expected) {
-  if (expected.depth() != CV_32F && expected.depth() != CV_64F) {
-    require(bytes_equal(actual, expected), "integer output differs: " +
-                std::to_string(cv::norm(actual, expected, cv::NORM_INF)));
-    return;
-  }
-  cv::Mat got64, expected64;
-  actual.convertTo(got64, CV_64F);
-  expected.convertTo(expected64, CV_64F);
-  const double unit = expected.depth() == CV_32F ? 2e-5 : 4e-12;
-  for (int y = 0; y < expected.rows; ++y) {
-    for (int i = 0; i < expected.cols * expected.channels(); ++i) {
-      const auto a = got64.ptr<double>(y)[i], b = expected64.ptr<double>(y)[i];
-      if (a == b || (std::isnan(a) && std::isnan(b))) continue;
-      require(std::isfinite(a) && std::isfinite(b) &&
-                  std::abs(a-b) <= unit * std::max(1., std::abs(b)),
-              "float output differs: " + std::to_string(a) + " vs " + std::to_string(b));
-    }
-  }
+  if (!flagcv_test::pixels_match(actual, expected))
+    throw std::runtime_error("spatial filter output differs, max abs " +
+                             std::to_string(cv::norm(actual, expected, cv::NORM_INF)));
 }
 
 void initialize(Image& image, std::uint64_t seed) {
@@ -157,6 +142,90 @@ void correlation_case(Handle& handle, const Stream& upload, const Stream& use,
           });
 }
 
+void filter_random_reference(Handle& handle, const Stream& upload, const Stream& use) {
+  constexpr std::array<std::pair<int, int>, 13> depths{{
+      {CV_8U, CV_8U}, {CV_8U, CV_16U}, {CV_8U, CV_16S}, {CV_8U, CV_32F}, {CV_8U, CV_64F},
+      {CV_16U, CV_16U}, {CV_16U, CV_32F}, {CV_16U, CV_64F},
+      {CV_16S, CV_16S}, {CV_16S, CV_32F}, {CV_16S, CV_64F},
+      {CV_32F, CV_32F}, {CV_64F, CV_64F}}};
+  constexpr Size extent{19, 11};
+  cv::RNG rng(9351);
+  int cases = 0;
+  for (const auto& [source_depth, destination_depth] : depths) {
+    for (int channels = 1; channels <= 4; ++channels) {
+      for (const bool pitched : {false, true}) {
+        const int size = pitched ? 13 : 9;
+        const flagcv::FilterAnchor anchor = pitched ? flagcv::FilterAnchor{2, 8} : flagcv::FilterAnchor{4, 4};
+        const auto border = pitched ? borders[3] : borders[0];
+        const double weight_scale = pitched ? 1.0 / 32 : 1.0;
+        const double delta = pitched ? 1.0 / 64 : 0.0;
+        std::vector<double> weights(size * size);
+        for (double& weight : weights) weight = rng.uniform(-2, 3) * weight_scale;
+
+        const int source_type = CV_MAKETYPE(source_depth, channels);
+        const int destination_type = CV_MAKETYPE(destination_depth, channels);
+        Image src(extent.height, extent.width, source_type, pitched ? 3 : 0, pitched ? 2 : 0, pitched ? 6 : 0);
+        Image dst(extent.height, extent.width, destination_type, pitched ? 5 : 0, pitched ? 1 : 0, pitched ? 3 : 0);
+        cv::Mat input(extent.height, extent.width, CV_MAKETYPE(CV_64F, channels));
+        const bool floating_source = source_depth >= CV_32F;
+        const int lo = source_depth == CV_16S ? -32768 : floating_source ? -64 : 0;
+        const int hi = source_depth == CV_8U ? 255 : source_depth == CV_16U ? 65535 :
+                       source_depth == CV_16S ? 32767 : 64;
+        for (int y = 0; y < input.rows; ++y)
+          for (int x = 0; x < input.cols * channels; ++x)
+            input.ptr<double>(y)[x] = rng.uniform(lo, hi + 1) * (floating_source ? 1.0 / 16 : 1.0);
+        input.ptr<double>(0)[0] = lo;
+        input.ptr<double>(0)[1] = hi;
+        input.ptr<double>(0)[2] = 0;
+        src.host.setTo(cv::Scalar::all(91));
+        dst.host.setTo(cv::Scalar::all(17));
+        input.convertTo(src.pixels(), source_type);
+
+        // Dyadic coefficients and inputs make this scalar sum exact in binary64.
+        // The fractional delta avoids half-integer ties for the pitched integer cases.
+        cv::Mat oracle(input.size(), input.type());
+        for (int y = 0; y < input.rows; ++y) {
+          for (int x = 0; x < input.cols; ++x) {
+            for (int c = 0; c < channels; ++c) {
+              double sum = delta;
+              for (int ky = 0; ky < size; ++ky) {
+                const int sy = cv::borderInterpolate(y + ky - anchor.y, input.rows, border.cv);
+                if (sy < 0) continue;
+                for (int kx = 0; kx < size; ++kx) {
+                  const int sx = cv::borderInterpolate(x + kx - anchor.x, input.cols, border.cv);
+                  if (sx >= 0)
+                    sum += input.ptr<double>(sy)[sx * channels + c] * weights[ky * size + kx];
+                }
+              }
+              if (destination_depth == CV_8U) sum = std::clamp(std::nearbyint(sum), 0., 255.);
+              if (destination_depth == CV_16U) sum = std::clamp(std::nearbyint(sum), 0., 65535.);
+              if (destination_depth == CV_16S) sum = std::clamp(std::nearbyint(sum), -32768., 32767.);
+              oracle.ptr<double>(y)[x * channels + c] = sum;
+            }
+          }
+        }
+        cv::Mat expected;
+        oracle.convertTo(expected, destination_type);
+        const Filter2DPlan plan({size, size}, weights.data(), depth_for(source_depth),
+                                {depth_for(destination_depth), anchor, delta, border.flag});
+        try {
+          execute(handle, upload, use, src, dst, plan.table(), expected,
+                  [&](auto& h, const auto& a, const auto& b, auto table, auto stream) {
+                    flagcv::filter2D(h, a, b, plan, table, stream);
+                  });
+        } catch (const std::runtime_error& error) {
+          throw std::runtime_error("random filter2D " + std::to_string(size) + "x" +
+              std::to_string(size) + " src=" + std::to_string(source_depth) +
+              " dst=" + std::to_string(destination_depth) + " channels=" +
+              std::to_string(channels) + (pitched ? " pitched: " : " packed: ") + error.what());
+        }
+        ++cases;
+      }
+    }
+  }
+  std::cout << "filter2D " << cases << " independent randomized reference cases passed\n";
+}
+
 template<class Pixel>
 void half_weight_case(Handle& handle, const Stream& upload, const Stream& use,
                       int depth, int extent) {
@@ -192,7 +261,7 @@ void half_weight_case(Handle& handle, const Stream& upload, const Stream& use,
 }
 
 void filter_half_weight_reference(Handle& handle, const Stream& upload, const Stream& use) {
-  // Only these four fixtures use the exact-half reference documented in numerical-tolerance.md.
+  // These fixtures use the mathematical half-weight reference described in docs/testing.md.
   for (int extent : {13, 17})
     half_weight_case<std::uint8_t>(handle, upload, use, CV_8U, extent);
   for (int extent : {9, 11})
@@ -557,6 +626,10 @@ int main(int argc, char** argv) {
     const Stream upload, default_stream(false), custom;
     if (argc == 2 && std::string_view(argv[1]) == "--gaussian-boundary")
       return gaussian_sigma_boundaries(handle, upload, custom) ? 0 : 1;
+    if (argc == 2 && std::string_view(argv[1]) == "--filter2d-random-reference") {
+      filter_random_reference(handle, upload, custom);
+      return 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--filter2d-half-reference") {
       filter_half_weight_reference(handle, upload, custom);
       return 0;
@@ -673,6 +746,7 @@ int main(int argc, char** argv) {
     filter_u16_saturation(handle, upload, custom);
     filter_three_tap_reference(handle, upload, custom);
     filter_s18_reference(handle, upload, custom);
+    filter_random_reference(handle, upload, custom);
     return 0;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

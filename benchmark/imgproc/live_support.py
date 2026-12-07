@@ -140,7 +140,7 @@ def matching_output_roi(candidate, backing):
     return other
 
 
-def measure(calls, profile, profile_name):
+def measure(calls, profile):
     """The HIP event path reuses warm buffers. Existing NV uses Triton do_bench."""
     import torch
     import triton.testing
@@ -189,10 +189,10 @@ def measure(calls, profile, profile_name):
     return pairs, {name: aggregate(pair[name] for pair in pairs) for name, _ in calls}
 
 
-def candidate_only(launch, candidate, profile, profile_name, reason="no equivalent comparator configured"):
+def candidate_only(launch, candidate, profile, reason="no equivalent comparator configured"):
     if VERIFY_ONLY:
         return dict(classification="VERIFIED", launch=launch, candidate_verified=True)
-    pairs, event = measure([("flagcv", candidate)], profile, profile_name)
+    pairs, event = measure([("flagcv", candidate)], profile)
     return dict(classification="CANDIDATE_ONLY", launch=launch, candidate_verified=True, pairs=pairs,
                 event_us=event, ratio=None, diagnostic=reason)
 

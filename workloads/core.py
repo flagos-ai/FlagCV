@@ -10,6 +10,7 @@ from pathlib import Path
 from workloads import extended
 
 OPERATORS = ("add", "subtract", "multiply", "bitwise_and", "bitwise_not", "flip")
+PYTHON_OPERATORS = (*OPERATORS, *extended.EXTENDED)
 VGA = (480, 640)
 FHD = (1080, 1920)
 UHD = (2160, 3840)

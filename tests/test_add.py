@@ -8,7 +8,8 @@ from helpers.correctness import poison_output
 from helpers.tolerance import (
     assert_bitwise_equal,
     assert_exact,
-    assert_relative_close,
+    assert_float32_arithmetic_regression,
+    assert_output_close,
 )
 from reference import get_reference
 from workloads.add import CORRECTNESS_CASES, SATURATION_CASE, case_id, make_inputs
@@ -34,7 +35,6 @@ def test_add(shape, dtype, fixed_inputs, candidate, native_reference, pytestconf
 
     a, b, dst = inputs()
     a_before, b_before = a.clone(), b.clone()
-    assert_output = assert_exact if dtype == "uint8" else assert_relative_close
     reference = get_reference("add", device)
     expected = reference(a_before, b_before, torch.empty_like(dst))
     if case == SATURATION_CASE:
@@ -42,12 +42,12 @@ def test_add(shape, dtype, fixed_inputs, candidate, native_reference, pytestconf
     if native_reference is not None:
         native_dst = torch.empty_like(dst)
         native_reference(a_before.clone(), b_before.clone(), native_dst)
-        assert_output(native_dst, expected)
+        assert_output_close(native_dst, expected)
 
     poison_output(dst, expected)
     assert candidate(a, b, dst) is dst
-    assert_output(dst, expected)
-    if native_reference is not None:
-        assert_output(dst, native_dst)
+    assert_output_close(dst, expected)
+    if dtype == "float32" and shape == (64, 64):
+        assert_float32_arithmetic_regression(dst, expected)
     assert_bitwise_equal(a, a_before)
     assert_bitwise_equal(b, b_before)

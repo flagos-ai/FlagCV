@@ -26,6 +26,18 @@ def identify():
 
 def kernel_config(request):
     tuning, num_warps, grid = compile_with_plan(request, FACTS)
+    if request["plan"] == "gaussian_3x3_reflect101":
+        tuning.update(BLOCK=256, ROWS=4)
+        grid[0]["factor_blocks"] = [4, 256]
+    if request["target"] == "cuda:90:32":
+        if request["plan"] == "threshold_select":
+            modes = {p["name"]: p.get("value") for p in request["params"]}
+            if modes["BINS"] == 65536 and not modes["TRIANGLE"]:
+                tuning["OTSU_TILE"] = 32
+        elif request["plan"] == "contours" and request["kernel"] != "contour_candidates":
+            groups = next(p["value"] for p in request["params"] if p["name"] == "groups")
+            if groups >= 7:
+                num_warps = 8
     if request["target"] == "cuda:90:32" and not request["from_platform_registry"]:
         source = request["images"][0]
         if (request["kernel"] == "warp_affine_linear" and

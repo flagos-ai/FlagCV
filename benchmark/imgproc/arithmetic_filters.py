@@ -7,7 +7,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-from statistics import mean, median
 import time
 
 import cv2
@@ -16,7 +15,8 @@ import torch
 import triton.testing
 
 from flagcv_codegen.triton_build import load_jit_function
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES
+from helpers.benchmark_protocol import PROFILES
+from helpers.tolerance import array_matches
 import live_support as live
 
 run = Path(__file__).resolve().parent
@@ -174,24 +174,9 @@ def spatial_call(operation, depth, source, target, ksize, edge, two_pass, weight
         return [(call(**arguments), plan) for call, arguments, plan in calls]
     return run_spatial
 
-def check_pixels(actual, expected, tolerance):
-    actual = actual.cpu().numpy().reshape(expected.shape)
-    if not tolerance:
-        return point.exact(actual, expected)
-    error = np.abs(actual.astype(np.float64) - expected)
-    return bool(np.isfinite(actual).all() and np.all(error <= tolerance * np.maximum(1., np.abs(expected))))
+def check_pixels(actual, expected, *, bitwise):
+    return array_matches(actual.cpu().numpy().reshape(expected.shape), expected, bitwise=bitwise)
 
-def samples(calls):
-    paired = []
-    for i in range(protocol.samples):
-        order = calls if i % 2 == 0 else calls[::-1]
-        step = {"order": [name for name, _ in order]}
-        for name, call in order:
-            step[name] = 1e3 * triton.testing.do_bench(
-                call, warmup=protocol.warmup_ms, rep=MEASUREMENT_MS, return_mode="median")
-        paired.append(step)
-    aggregate = mean if options.profile == "default" else median
-    return paired, {name: aggregate(x[name] for x in paired) for name, _ in calls}
 
 def run_case(identifier):
     operation, *numbers = identifier.split("-")
@@ -208,7 +193,8 @@ def run_case(identifier):
         host = rng.uniform(-2, 2, shape).astype(dtype)
     source, _ = image(host)
     native_source = None if live.HIP or live.VERIFY_ONLY else wrap(source, depth)
-    tolerance, expected_scalar, device_scalar, native_plan = 0, None, None, None
+    bitwise = operation in ("copy", "threshold")
+    expected_scalar, device_scalar, native_plan = None, None, None
     automatic = 0
     if operation == "copy":
         mode, = args
@@ -224,7 +210,6 @@ def run_case(identifier):
     else:
         ksize, mode, two_pass = args
         edge = point.BORDERS[mode]
-        tolerance = 2e-5 if depth == cv2.CV_32F else 4e-12 if depth == cv2.CV_64F else 0
         weights = None
         if operation == "gauss":
             expected = cv2.GaussianBlur(host, (ksize, ksize), 0, borderType=edge | cv2.BORDER_ISOLATED)
@@ -264,7 +249,7 @@ def run_case(identifier):
                    fusion=k.metadata.enable_fp_fusion, warps=k.metadata.num_warps, **plan)
               for k,plan in compiled]
     actual_scalar = device_scalar[0].item() if device_scalar is not None else host_cutoff if operation=="threshold" else None
-    if not check_pixels(target, expected, tolerance) or actual_scalar != expected_scalar:
+    if not check_pixels(target, expected, bitwise=bitwise) or actual_scalar != expected_scalar:
         return dict(id=identifier, classification="CANDIDATE_CPU_DIFFER", launch=launch,
                     actual_scalar=actual_scalar, expected_scalar=expected_scalar)
     guard = backing.cpu().numpy()
@@ -273,21 +258,21 @@ def run_case(identifier):
         raise RuntimeError("arithmetic or spatial source/guard changed")
     if live.HIP or live.VERIFY_ONLY:
         return dict(id=identifier, candidate_cutoff=actual_scalar, cpu_cutoff=expected_scalar,
-                    **live.candidate_only(launch, candidate, protocol, options.profile))
+                    **live.candidate_only(launch, candidate, protocol))
     category, available, error = "COMPARABLE", True, None
     try:
         scalar, native_result = native()
         stream.synchronize()
         if native_result.cudaPtr() != native_target.data_ptr():
             category, available = "NATIVE_LAYOUT_CHANGED", False
-        elif scalar != expected_scalar or not check_pixels(native_target, expected, tolerance):
+        elif scalar != expected_scalar or not check_pixels(native_target, expected, bitwise=bitwise):
             category = "SEMANTICS_DIFFER"
     except cv2.error as exc:
         category, available, error = "NATIVE_REFUSED", False, str(exc)
     calls = [("flagcv", candidate)]
     if available and not automatic:
         calls.append(("opencv_cuda", native))
-    pairs, event = samples(calls)
+    pairs, event = live.measure(calls, protocol)
     ratio = event["opencv_cuda"]/event["flagcv"] if category=="COMPARABLE" and not automatic else None
     record = dict(id=identifier, classification=category, error=error, launch=launch,
                   provider_sha256=live.plan_provider()[1], samples=pairs, event_us=event, ratio=ratio)

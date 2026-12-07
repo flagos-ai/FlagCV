@@ -100,21 +100,29 @@ multi-GPU system, check SDK device restoration and `setDevice()` switching.
 
 ## Numerical Accuracy
 
-Correctness tests use OpenCV CPU implementations as the reference unless
-otherwise specified. Python uses `cv2` via `reference/<op>.py`. C++ tests use
-the corresponding `cv::Mat` operations.
+Correctness tests and benchmark preflight checks use OpenCV CPU by default.
+Python uses the `cv2` reference and C++ uses the corresponding `cv::Mat`
+operation. Record the OpenCV version, build and CPU dispatch settings with
+the evidence. The [shared tolerance file](../helpers/tolerance.json) supplies
+the same floating-point thresholds to Python and C++.
 
 | Rule | Scope |
 | --- | --- |
-| Exact integer output | 8U and 16U add, subtract and multiply. New integer and interpolation modes start with exact matching. |
-| Bit-for-bit storage | AND, NOT and flip, including floating-point sign bits and NaN payloads. |
-| Elementwise floating-point comparison | Arithmetic 32F uses `atol=0, rtol=1e-5`. 16F uses `atol=0, rtol=1e-4`. The error must satisfy `abs(actual - expected) <= atol + rtol * abs(expected)`. Check infinity signs and NaN positions separately. |
-| Rounding exceptions | A one-LSB tolerance requires a documented operator, parameter set, input range and reproducible rounding difference. No one-LSB exceptions are currently declared. |
-| Structured output | The operator defines the comparison method and coverage for empty outputs, ties and ordering. |
+| Exact | Integer, boolean, mask and index outputs, including the 8U mask from `inRange`. |
+| Bit-exact | Bitwise operators, flip, nearest-neighbor sampling, channel copies, and `copyMakeBorder` and `threshold` outputs. Masked-out pixels, untouched storage and read-only inputs also retain their bits. |
+| Elementwise floating-point bound | `abs(actual - reference) <= epsilon * max(1, abs(reference))`. Use `1e-4` for FP16 and FP32, and `4e-12` for FP64. NaNs must occur at the same positions and infinities must have matching signs. |
+| Structured equivalence | `findContours` checks the vertices and hierarchy after normalization. |
 
-Python and C++ use [tolerance.json](../helpers/tolerance.json) for floating-point
-thresholds. Tests check masked-out pixels, bytes outside the ROI and read-only
-inputs independently, byte for byte.
+Choose the rule using the **output** dtype and the operation's semantics.
+FP32 blob output uses the floating-point bound even for integer inputs. The
+bound applies to each element. Tests independently verify border selection,
+sampling coordinates, rounding, saturation and mask behavior.
+
+Directed regressions retain tighter bounds for FP32 arithmetic, resize
+interpolation, the affine cubic fringe and large-magnitude color conversion.
+A one-LSB integer or one-ULP floating-point exception requires a documented,
+reproducible rounding difference tied to the operator and input domain. The
+common rules currently apply without either exception.
 
 ### UINT16 multiplication
 
@@ -135,13 +143,19 @@ Use OpenCV 5.0.0 with an SSE3 baseline, empty CPU_DISPATCH and IPP disabled
 for the directed geometry and filter oracles. Different CPU dispatch paths
 can change sampling ties and accumulation order.
 
-The cvtColor float arithmetic comparison uses a per-output-channel bound
-of 8 × 2⁻²⁴ times the maximum of 1, the absolute reference output and the
-largest absolute input component at the corresponding pixel. Channel-only
-conversions compare bits. Geometry and filters retain their directed CPU
-sampling, rounding and border references in the corresponding C++ tests.
-The coefficient and precision contracts for prepared convolution are
-described in [Spatial Filters](spatial-filters.md).
+The directed color conversion fixtures check an additional bound based on
+the largest absolute input component and the reference output. Geometry
+fixtures exercise CPU sampling coordinates and borders separately from
+floating-point accuracy.
+
+The integer half-weight `filter2D` fixtures use an independent ties-to-even
+reference for 8U at 13×13 and 17×17 and 16U at 9×9 and 11×11. They exercise
+exact half-integer ties that may fall on either side of a rounding boundary
+in OpenCV's DFT route. Separate directed tests cover large coefficients,
+cancellation and saturation. The randomized test uses an independent exact
+binary64 sum with power-of-two fractions for 9×9 and 13×13 kernels, covering
+all 13 supported depth pairs, C1–C4, packed and pitched views, and extreme
+integer inputs. See [Spatial Filters](spatial-filters.md) for the support scope.
 
 ## Installation and Integration Testing
 
@@ -161,6 +175,10 @@ fi
 python tools/check_merge.py --profile "$BACKEND" --opencv-dir "$OpenCV_DIR" \
   --output "/tmp/flagcv-$BACKEND" "${profile_args[@]}"
 ```
+
+Add `--prepared-imgproc` to include the
+[installed Imgproc benchmark](benchmark.md#prepared-imgproc). For HIP, pass
+the selected GPU's physical UUID with `--device-uuid`.
 
 For changes to installed compiler dependencies, check recompilation after
 modifying the shared dependency in the relocated package and restarting the

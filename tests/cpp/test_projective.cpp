@@ -29,30 +29,11 @@ constexpr struct { Border gpu; int cpu; } borders[] = {
     {Border::kReflect101, cv::BORDER_REFLECT_101}, {Border::kTransparent, cv::BORDER_TRANSPARENT}};
 constexpr BorderValue value{2.5, -1.25, 123, 9};
 
-void check(const Image& src, const Image& dst, const Stream& stream, const cv::Mat& ref) {
+void check(const Image& src, const Image& dst, const Stream& stream, const cv::Mat& ref,
+           bool bitwise) {
   cv::Mat host = dst.download(stream);
-  const auto got = host(dst.roi);
-  for (int y = 0; y < got.rows; ++y) {
-    for (int x = 0; x < got.cols * got.channels(); ++x) {
-      double actual, expected;
-      if (got.depth() == CV_8U) {
-        actual = got.ptr<std::uint8_t>(y)[x];
-        expected = ref.ptr<std::uint8_t>(y)[x];
-      } else if (got.depth() == CV_16U) {
-        actual = got.ptr<std::uint16_t>(y)[x];
-        expected = ref.ptr<std::uint16_t>(y)[x];
-      } else {
-        actual = got.ptr<float>(y)[x];
-        expected = ref.ptr<float>(y)[x];
-      }
-      if (actual == expected || (std::isnan(actual) && std::isnan(expected))) continue;
-      const double bound = got.depth() == CV_32F && std::isfinite(expected)
-                               ? std::min(1e-4, 5e-5 * std::max(1.0, std::abs(expected))) : 0;
-      require(std::abs(actual - expected) <= bound,
-              "pixel (" + std::to_string(x) + "," + std::to_string(y) + ") got " +
-                  std::to_string(actual) + " expected " + std::to_string(expected));
-    }
-  }
+  require(flagcv_test::pixels_match(host(dst.roi), ref, bitwise),
+          "geometry output differs from the CPU reference");
   dst.pixels().copyTo(host(dst.roi));
   require(bytes_equal(host, dst.host), "geometry modified destination guards");
   require(bytes_equal(src.host, src.download(stream)), "geometry modified source");
@@ -80,7 +61,7 @@ void perspective(flagcv::Handle& handle, const Stream& stream, int type, int int
   dst.upload(stream.value);
   flagcv::warpPerspective(handle, src.view(), dst.view(), matrix, modes[interp].gpu,
                           borders[border].gpu, value, inverse, stream.value);
-  check(src, dst, stream, ref);
+  check(src, dst, stream, ref, interp == 0);
 }
 
 void remapping(flagcv::Handle& handle, const Stream& stream, int type, int interp, int border,
@@ -129,7 +110,7 @@ void remapping(flagcv::Handle& handle, const Stream& stream, int type, int inter
   flagcv::remap(handle, src.view(), dst.view(), map1.view(),
                 second ? map2.view() : flagcv::GpuMat{}, modes[interp].gpu,
                 borders[border].gpu, value, relative, stream.value);
-  check(src, dst, stream, ref);
+  check(src, dst, stream, ref, interp == 0);
   require(bytes_equal(map1.host, map1.download(stream)), "geometry modified coordinates");
   if (second) require(bytes_equal(map2.host, map2.download(stream)), "geometry modified fractions");
 }
@@ -137,7 +118,7 @@ void cubic_nonfinite(flagcv::Handle& handle, const Stream& stream, int border,
                      float pixel, float coordinate, int width, bool map) {
   Image src(1, 1, CV_32FC1), dst(1, width, CV_32FC1), xy(1, width, CV_32FC2);
   src.host.setTo(pixel);
-  dst.host.setTo(13);
+  dst.host.setTo(border == 5 ? -0.0 : 13.0);
   xy.host.setTo(cv::Scalar(coordinate, 0));
   auto ref = dst.pixels().clone();
   src.upload(stream.value);
@@ -158,7 +139,7 @@ void cubic_nonfinite(flagcv::Handle& handle, const Stream& stream, int border,
     flagcv::warpPerspective(handle, src.view(), dst.view(), matrix, Interpolation::kCubic,
                              borders[border].gpu, bv, true, stream.value);
   }
-  check(src, dst, stream, ref);
+  check(src, dst, stream, ref, border == 5);
 }
 
 }  // namespace

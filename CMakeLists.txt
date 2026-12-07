@@ -88,5 +88,5 @@ set(FLAGCV_BENCHMARK_IMGPROC_BACKEND "" CACHE STRING "Build live Imgproc benchma
 if(FLAGCV_BUILD_BENCHMARKS AND FLAGCV_BENCHMARK_IMGPROC_BACKEND)
   add_subdirectory(benchmark/imgproc)
   install(FILES benchmark/imgproc_live.py DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/benchmark")
-  install(FILES helpers/benchmark_protocol.py DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/helpers")
+  install(FILES helpers/benchmark_protocol.py helpers/tolerance.py helpers/tolerance.json DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/helpers")
 endif()

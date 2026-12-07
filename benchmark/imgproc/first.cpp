@@ -132,34 +132,14 @@ Table upload(const void* data, std::size_t bytes, const flagcv_test::Stream& str
   return table;
 }
 
-void require_correct(const Case& item,const cv::Mat& src,const cv::Mat& got,const cv::Mat& expected) {
-  if (expected.size()!=got.size() || expected.type()!=got.type())
-    throw std::runtime_error("shape mismatch vs fixed CPU reference");
-  if (item.depth!=CV_32F) {
-    if (cv::norm(got,expected,cv::NORM_INF)!=0)
-      throw std::runtime_error("integer mismatch vs fixed CPU reference");
-    return;
-  }
-  for (int y=0; y<got.rows; ++y) {
-    const float* a=got.ptr<float>(y);
-    const float* r=expected.ptr<float>(y);
-    for (int x=0; x<got.cols*got.channels(); ++x) {
-      double bound=0;
-      if (item.operator_name=="resize")
-        bound=item.mode==0 ? 0 : item.mode==1 ? 4.948e-7 : item.mode==2 ? 1.401e-6 : 8.419e-7;
-      if (item.operator_name=="warp")
-        bound=std::min(1e-4,5e-5*std::max(1.,std::abs(double(r[x]))));
-      if (item.operator_name=="color" && !(item.code<=5 || item.code==8 || item.code==9)) {
-        const int channel=x/got.channels();
-        const float* pixel=src.ptr<float>(y)+channel*src.channels();
-        double scale=std::max(1.,std::abs(double(r[x])));
-        for (int c=0;c<src.channels();++c) scale=std::max(scale,std::abs(double(pixel[c])));
-        bound=8*std::ldexp(1.,-24)*scale;
-      }
-      if (!std::isfinite(a[x]) || !std::isfinite(r[x]) || std::abs(double(a[x])-r[x])>bound)
-        throw std::runtime_error("F32 mismatch vs fixed CPU reference");
-    }
-  }
+void require_correct(const Case& item, const cv::Mat& src, const cv::Mat& got,
+                     const cv::Mat& expected) {
+  const bool bitwise =
+      (item.operator_name == "resize" && (item.mode == cv::INTER_NEAREST || src.size() == expected.size())) ||
+      (item.operator_name == "warp" && item.mode == cv::INTER_NEAREST) ||
+      (item.operator_name == "color" && (item.code <= 5 || item.code == 8 || item.code == 9));
+  if (!flagcv_test::pixels_match(got, expected, bitwise))
+    throw std::runtime_error("output differs from fixed CPU reference");
 }
 
 void run(const Case& item, Handle& handle, const flagcv_test::Stream& stream, [[maybe_unused]] const Events* events,
