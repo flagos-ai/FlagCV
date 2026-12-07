@@ -10,6 +10,8 @@ namespace flagcv_test {
 inline constexpr double float16_epsilon = @FLAGCV_FP16_EPSILON@;
 inline constexpr double float32_epsilon = @FLAGCV_FP32_EPSILON@;
 inline constexpr double float64_epsilon = @FLAGCV_FP64_EPSILON@;
+inline constexpr double float32_arithmetic_rtol = @FLAGCV_FP32_ARITHMETIC_RTOL@;
+inline constexpr double float32_arithmetic_atol = @FLAGCV_FP32_ARITHMETIC_ATOL@;
 
 inline bool within_error(double actual, double expected, double limit) {
   return actual == expected || (std::isnan(actual) && std::isnan(expected)) ||

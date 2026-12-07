@@ -12,7 +12,7 @@ from helpers.tolerance import (
     assert_output_close,
 )
 from reference import get_reference
-from workloads.add import CORRECTNESS_CASES, SATURATION_CASE, case_id, make_inputs
+from workloads.add import CORRECTNESS_CASES, FP32_REGRESSION, SATURATION_CASE, case_id, make_inputs
 
 
 @pytest.mark.add
@@ -47,7 +47,7 @@ def test_add(shape, dtype, fixed_inputs, candidate, native_reference, pytestconf
     poison_output(dst, expected)
     assert candidate(a, b, dst) is dst
     assert_output_close(dst, expected)
-    if dtype == "float32" and shape == (64, 64):
+    if case == FP32_REGRESSION or (dtype == "float32" and shape == (64, 64)):
         assert_float32_arithmetic_regression(dst, expected)
     assert_bitwise_equal(a, a_before)
     assert_bitwise_equal(b, b_before)

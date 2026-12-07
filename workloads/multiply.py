@@ -10,8 +10,10 @@ _SMALL_SHAPES = SMALL_CORRECTNESS_SIZES
 TIMING_CASES = tuple(
     (shape, dtype, None) for shape in _TIMING_SHAPES for dtype in ("float32", "uint8")
 )
+FP32_REGRESSION = ((1, 4), "float32", ([[1e-8, -3.0, 0.0, 17.0]], [[2e-6, 0.25, 1.0, -2e-8]]))
 CORRECTNESS_CASES = (
     *TIMING_CASES,
+    FP32_REGRESSION,
     ((1, 5), "uint8", ([[0, 1, 5, 200, 255]], [[255, 255, 3, 2, 255]])),
     *((shape, "uint8", None) for shape in _SMALL_SHAPES),
 )

@@ -1,48 +1,66 @@
-# GaussianBlur 与 filter2D
+# GaussianBlur and filter2D
 
-两种接口接受调用方的输入、输出和系数缓冲区。每个 GpuMat 是独立有效区域。
-输入和输出可以有不同的字节行距。两者的像素不能重叠。卷积邻域只读取
-视图内的像素，等同于 OpenCV 的 BORDER_ISOLATED。边界支持 CONSTANT（零）、
-REPLICATE、REFLECT 与 REFLECT_101。调用在给定原生流上提交。
+Both operators accept caller-owned input, output and coefficient buffers.
+Each `GpuMat` is an isolated view, equivalent to OpenCV `BORDER_ISOLATED`.
+Source and destination may have different byte pitches and must have disjoint
+pixels. Supported borders are CONSTANT (zero), REPLICATE, REFLECT and
+REFLECT_101. Calls enqueue on the supplied native stream.
 
-## 准备与执行
+## Preparation and execution
 
-- 构造 GaussianPlan 或 Filter2DPlan。将 table() 返回的字节上传到 double 对齐的
-  设备分配。保留计划直到上传完成。
-- 传入 DeviceWorkspace。保持系数只读且与图像分离，排序上传与所有读取流。
-  保持设备分配及流直到最后一次调用完成。
-- GaussianBlur 的两 pass 重载另外接受可写 GpuMat。尺寸和通道与输入相同，
-  深度由 scratch_depth() 返回。中间图与输入、输出和系数表分离。
-  两个 kernel 在同一流内顺序执行。调用方管理中间图和全部分配。
+- Construct a `GaussianPlan` or `Filter2DPlan` and upload the bytes returned
+  by `table()` to a double-aligned device allocation. Keep the plan alive
+  until the upload completes.
+- Pass the allocation as a `DeviceWorkspace`. Keep the coefficients read-only
+  and separate from the image buffers. Order the upload before every stream
+  that reads the table. Keep all device allocations and the stream alive
+  until the last call completes.
+- The two-pass `GaussianBlur` overload takes a separate writable `GpuMat`
+  with the input size and channel count and the depth from `scratch_depth()`.
+  Both kernels run in sequence on the same stream.
 
-GaussianBlur 支持 U8、U16、F32、F64 与 1–4 个交错通道。尺寸可显式指定为
-正奇数，也可在 sigma 为正时通过非正轴尺寸启用自动推导。
-非正的 sigma_y 继承 sigma_x。非 CONSTANT 边界模式的单像素轴可折叠。
-轴宽最大 65535，较大的核仍走通用循环。
-U8/U16 每个轴分别量化为 8/16 位小数，使用误差扩散和中心残差保持归一。
-等宽高的核在有效 sigma 相差小于 binary64 epsilon 时共用横向系数。
-U16 的横向累加用 U32，纵向用 U64。整数仅在末端执行半向上舍入。
+`GaussianBlur` supports 8U, 16U, 32F and 64F with one to four interleaved
+channels. Use positive odd kernel sizes or a nonpositive axis size with
+positive sigma to infer that axis size. Nonpositive `sigma_y` inherits
+`sigma_x`. With a non-CONSTANT border, a one-pixel axis can be folded. Axis
+sizes up to 65535 are supported.
 
-filter2D 做相关。系数按行排列，默认锚点为核中心，两轴可以独立指定。
-输出深度默认为源深度。U8 可以输出 U8、U16、S16、F32 或 F64。
-U16 和 S16 各可输出同深度、F32 或 F64。F32 与 F64 也各自支持同深度。
-当前通用直接相关在输出为 F64 时用 F64 工作精度，其余用 F32。
-它先加入 delta，再按行顺序累加非零权重，禁用乘加融合。
-整数输出按最近偶数舍入并饱和到目标深度。U16 输出的有限正相关值
-超过 65535 时饱和为 65535。其它值沿用有符号 i32 转换规则。
-固定 SSE3 OpenCV 的无效 i32 转换结果为 INT_MIN。
-全零核保留左上角的零 tap，使该位置的非有限输入按固定 CPU 传播。
+For 8U and 16U, each axis quantizes the coefficients to 8 or 16 fractional
+bits with error diffusion and a center residual to preserve normalization.
+Equal-sized axes share coefficients when the effective sigmas differ by less
+than binary64 epsilon. The 16U path accumulates horizontally in U32 and
+vertically in U64. Integer rounding occurs at the end, with ties rounded up.
 
-对于大整数卷积核，内部可能使用 F64、补偿计算或精确累加。特殊路径
-由输出深度、系数、delta、布局和目标设备选择。整数输出遵循
-[正确性规范](testing.md#numerical-accuracy)中记录的参考规则。在 OpenCV CPU
-使用 DFT 的尺寸上，舍入临界点和计算顺序可能随 CPU 构建及分块而变。
-独立半权参考的适用范围见[测试指南](testing.md#prepared-imgproc-references)。
+`filter2D` performs correlation with row-major coefficients. Each axis
+defaults to a centered anchor. The output defaults to the input depth.
 
-## 验证范围
+| Input | Supported output depths |
+| --- | --- |
+| 8U | 8U, 16U, 16S, 32F, 64F |
+| 16U | 16U, 32F, 64F |
+| 16S | 16S, 32F, 64F |
+| 32F | 32F |
+| 64F | 64F |
 
-回归用例另外覆盖 9×9 和 13×13 卷积核、表中各输入和输出深度组合、
-C1–C4、连续与带行距的 ROI。专项用例覆盖整数饱和、相消、非有限输入
-和 CPU 分块转换边界。这些用例确认上述配置，通用大核路径的所有尺寸、
-系数和 CPU dispatch 组合仍待验证。安装后的代表性性能和正确性用例见
-[性能评测说明](benchmark.md#prepared-imgproc)。
+The common direct path uses FP64 for 64F output and FP32 otherwise. It starts
+with delta and accumulates nonzero taps in row order with fused multiply-add
+disabled. Integer output rounds to nearest even and saturates. Finite positive
+16U overflow saturates to 65535 before signed conversion. The fixed SSE3
+reference returns INT_MIN for an invalid signed conversion. An all-zero kernel
+retains the top-left zero tap to match propagation of nonfinite input there.
+
+Large integer kernels may use FP64, compensated arithmetic or exact
+accumulation depending on the output depth, coefficients, delta, layout and
+device. OpenCV CPU uses a DFT for some large kernels, where ties can depend on
+build and block size. See the [numerical rules](testing.md#numerical-accuracy)
+and [directed half-weight fixtures](testing.md#prepared-imgproc-references).
+
+## Validation scope
+
+The independent dyadic correlation tests cover 9×9 and 13×13 kernels, every
+listed depth pair, C1–C4 and packed and pitched views. Separate OpenCV CPU
+comparisons exercise general floating coefficients with 9×9 and 13×13 kernels.
+Directed fixtures cover saturation, cancellation, nonfinite input and CPU
+block conversion boundaries. The results apply to the tested configurations.
+See [Performance Benchmarking](benchmark.md#prepared-imgproc) for the installed
+representative set.

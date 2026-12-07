@@ -342,7 +342,7 @@ struct Contours {
   GpuMat points;     // int32 pairs, capacity 4*src.width*src.height
   GpuMat offsets;    // int32, point capacity + 1
   GpuMat hierarchy;  // int32 quadruples, capacity equal to point capacity
-  GpuMat counts;     // four int32 values; first two are contour and point count
+  GpuMat counts;     // int32 {contour count, point count, status, reserved zero}
 };
 struct ContourWorkspace {
   void* data = nullptr;
@@ -350,7 +350,9 @@ struct ContourWorkspace {
 };
 std::size_t contourWorkspaceSize(int width, int height);
 /* Binary 8U C1 input, CHAIN_APPROX_SIMPLE, tightly packed caller-owned buffers.
- * Valid output prefixes are described by counts. Calls enqueue on stream. */
+ * After stream completion, status 0 marks valid output prefixes. Status 1
+ * indicates an incomplete trace or exhausted capacity. Both counts are zero
+ * on failure and the caller must discard the output. Calls enqueue on stream. */
 void findContours(Handle& handle, const GpuMat& src, const Contours& dst,
                   ContourWorkspace workspace,
                   ContourMode mode = ContourMode::kExternal,

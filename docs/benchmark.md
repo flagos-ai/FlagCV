@@ -61,13 +61,25 @@ Representative add, bitwise_not and flip cases also compare explicit Handle
 and convenience calls. Compare C++ results on the same device, with the same
 case, input range and timing protocol.
 
+### Extended C++ operators
+
+The extended device test executable can also measure one preallocated case
+each for `inRange`, `findContours` and `blobFromImagesWithParams` after CPU
+validation. It reports batched Event latency and synchronized public API
+latency in microseconds as a separate CSV.
+
+```bash
+"$BUILD_DIR/backends/$BACKEND/validation/flagcv_test_${BACKEND}_extended_imgproc" \
+  --performance > /tmp/flagcv-extended-cpp.csv
+```
+
 ## Prepared Imgproc
 
 The installed runner executes Python and C++ for the same case IDs and checks
-both against OpenCV CPU. Its default selection contains 10 representative cases
-covering all nine prepared operators. The [manifest](../benchmark/imgproc/cases.json)
-contains the wider inventory, including batch resize. Repeat `--case` to run
-a different selection.
+both against OpenCV CPU. Its default selection contains 12 representative cases
+covering all nine prepared operators, including 8U Luv forward and Lab reverse
+to exercise both installed lookup tables. The [manifest](../benchmark/imgproc/cases.json)
+contains 807 cases, including batch resize. Repeat `--case` to select other cases.
 
 Build the device profile with `FLAGCV_BUILD_BENCHMARKS=ON` and set
 `FLAGCV_BENCHMARK_IMGPROC_BACKEND` to the selected backend. For exported source

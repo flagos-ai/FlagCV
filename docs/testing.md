@@ -118,7 +118,9 @@ FP32 blob output uses the floating-point bound even for integer inputs. The
 bound applies to each element. Tests independently verify border selection,
 sampling coordinates, rounding, saturation and mask behavior.
 
-Directed regressions retain tighter bounds for FP32 arithmetic, resize
+Directed add, subtract and multiply fixtures retain the FP32 relative bound
+of `1e-5` with zero absolute tolerance. They exercise cancellation, near-zero
+results and non-unit C++ multiply scales. Other directed checks cover resize
 interpolation, the affine cubic fringe and large-magnitude color conversion.
 A one-LSB integer or one-ULP floating-point exception requires a documented,
 reproducible rounding difference tied to the operator and input domain. The
@@ -152,7 +154,8 @@ The integer half-weight `filter2D` fixtures use an independent ties-to-even
 reference for 8U at 13×13 and 17×17 and 16U at 9×9 and 11×11. They exercise
 exact half-integer ties that may fall on either side of a rounding boundary
 in OpenCV's DFT route. Separate directed tests cover large coefficients,
-cancellation and saturation. The randomized test uses an independent exact
+cancellation and saturation. Six 9×9 and 13×13 cases use general floating
+coefficients and compare directly with OpenCV CPU. The randomized test uses an independent exact
 binary64 sum with power-of-two fractions for 9×9 and 13×13 kernels, covering
 all 13 supported depth pairs, C1–C4, packed and pitched views, and extreme
 integer inputs. See [Spatial Filters](spatial-filters.md) for the support scope.

@@ -142,6 +142,36 @@ void correlation_case(Handle& handle, const Stream& upload, const Stream& use,
           });
 }
 
+void filter_opencv_coefficients(Handle& handle, const Stream& upload, const Stream& use) {
+  struct Case { int depth, channels, size; bool pitched; double delta; };
+  const Case cases[] = {
+      {CV_8U, 3, 13, false, 0.123},
+      {CV_16U, 1, 9, true, 0.137},
+      {CV_16U, 3, 13, true, 0},
+      {CV_16S, 2, 9, false, -0.217},
+      {CV_32F, 4, 13, true, 0.117},
+      {CV_64F, 1, 13, false, -0.137},
+  };
+  cv::RNG rng(517);
+  for (const auto& item : cases) {
+    const int type = CV_MAKETYPE(item.depth, item.channels);
+    const int pad = item.pitched ? 2 : 0;
+    Image src(19, 31, type, pad, pad, 3 * pad), dst(19, 31, type, 2 * pad, pad, pad);
+    initialize(src, 519);
+    initialize(dst, 521);
+    std::vector<double> weights(item.size * item.size);
+    for (auto& weight : weights) weight = rng.uniform(-0.0471, 0.0537);
+    try {
+      correlation_case(handle, upload, use, src, dst, {item.size, item.size}, weights.data(),
+                       {{}, {item.size - 2, 1}, item.delta, Border::kReflect101}, cv::BORDER_REFLECT_101);
+    } catch (const std::runtime_error& error) {
+      throw std::runtime_error("general coefficients filter2D depth=" + std::to_string(item.depth) +
+                               " channels=" + std::to_string(item.channels) + ": " + error.what());
+    }
+  }
+  std::cout << "filter2D general coefficients: 6 OpenCV CPU reference cases passed\n";
+}
+
 void filter_random_reference(Handle& handle, const Stream& upload, const Stream& use) {
   constexpr std::array<std::pair<int, int>, 13> depths{{
       {CV_8U, CV_8U}, {CV_8U, CV_16U}, {CV_8U, CV_16S}, {CV_8U, CV_32F}, {CV_8U, CV_64F},
@@ -626,6 +656,10 @@ int main(int argc, char** argv) {
     const Stream upload, default_stream(false), custom;
     if (argc == 2 && std::string_view(argv[1]) == "--gaussian-boundary")
       return gaussian_sigma_boundaries(handle, upload, custom) ? 0 : 1;
+    if (argc == 2 && std::string_view(argv[1]) == "--filter2d-opencv-coefficients") {
+      filter_opencv_coefficients(handle, upload, custom);
+      return 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--filter2d-random-reference") {
       filter_random_reference(handle, upload, custom);
       return 0;
@@ -747,6 +781,7 @@ int main(int argc, char** argv) {
     filter_three_tap_reference(handle, upload, custom);
     filter_s18_reference(handle, upload, custom);
     filter_random_reference(handle, upload, custom);
+    filter_opencv_coefficients(handle, upload, custom);
     return 0;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 from functools import lru_cache
-import math
 import re
 import shlex
 from statistics import median
@@ -15,7 +14,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES
+from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES, check_latency
 
 
 def output(command, **options):
@@ -108,20 +107,63 @@ def cpp_samples(family, case, raw):
             raise ValueError(f"{case} failed public C++ verification: {state}")
         if [int(row["sample"]) for row in rows] != list(range(11)):
             raise ValueError(f"{case} missing public C++ timing samples")
+        if any(row.get("classification", row.get("status")) != state for row in rows):
+            raise ValueError(f"{case} inconsistent public C++ timing classification")
         ratios = {}
-        if state == "COMPARABLE":
-            for metric in ("event", "wall"):
-                flag_names = [f"flagcv_{metric}_us", "flagcv_sync_wall_us" if metric == "wall" else ""]
-                cuda_names = [f"cuda_{metric}_us",
-                              "native_sync_wall_us" if metric == "wall" else "native_event_us"]
-                flag = next((key for key in flag_names if rows[0].get(key)), None)
-                native = next((key for key in cuda_names if rows[0].get(key)), None)
-                if flag and native:
-                    ratios[metric] = median(float(row[native]) for row in rows) / median(float(row[flag]) for row in rows)
+        for metric, candidate, baseline in (
+            ("wall", ("flagcv_wall_us", "flagcv_sync_wall_us"), ("cuda_wall_us", "native_sync_wall_us")),
+            ("event", ("flagcv_event_us",), ("cuda_event_us", "native_event_us")),
+            ("batch_wall", ("flagcv_batch_wall_us",), ("cuda_batch_wall_us",)),
+        ):
+            flag = [next((row[key] for key in candidate if key in row), "") for row in rows]
+            native = [next((row[key] for key in baseline if key in row), "") for row in rows]
+            required = (metric == "wall" or (metric == "event" and family != "arithmetic_filters")
+                        or (metric == "batch_wall" and family in ("first", "batch")))
+            if required or any(flag):
+                flag = [check_latency(value) for value in flag]
+            else:
+                flag = []
+            if (state == "COMPARABLE" and flag) or any(native):
+                native = [check_latency(value) for value in native]
+            else:
+                native = []
+            if state == "COMPARABLE" and flag and metric != "batch_wall":
+                ratios[metric] = check_latency(median(native) / median(flag))
         result[name] = dict(classification=state, formal_ratios=ratios or None, samples=rows)
         if refusal is not None:
             result[name]["diagnostic"] = refusal
     return result
+
+
+def python_timings(row, count, *, comparable=False):
+    rounds = row.get("pairs") or row.get("samples") or []
+    if len(rounds) != count:
+        raise ValueError("missing installed Python timing samples")
+
+    reported = row.get("event_us")
+    if reported is None:
+        reported = {"flagcv": row.get("flagcv_us")}
+        if row.get("opencv_cuda_us") is not None:
+            reported["opencv_cuda"] = row["opencv_cuda_us"]
+    check_latency(reported.get("flagcv"))
+    for value in reported.values():
+        check_latency(value)
+    baselines = set(reported) & {"baseline", "opencv_cuda"}
+    if comparable and not baselines:
+        raise ValueError("missing comparable Python baseline latency")
+    for sample in rounds:
+        for name in {"flagcv", *baselines} | (sample.keys() & {"baseline", "opencv_cuda"}):
+            check_latency(sample.get(name))
+            if name + "_window" in sample:
+                window = sample[name + "_window"]
+                if not window["raw_us"]:
+                    raise ValueError("missing raw Python timing samples")
+                for value in window["raw_us"]:
+                    check_latency(value)
+    if row.get("ratio") is not None:
+        check_latency(row["ratio"])
+    for value in row.get("native_sync_wall_us", ()):
+        check_latency(value)
 
 
 def python_samples(case, raw, profile, verify_only):
@@ -142,8 +184,9 @@ def python_samples(case, raw, profile, verify_only):
             raise ValueError(f"{case} invalid verify-only Python result")
         return row
     expected_count = PROFILES[profile].samples
-    if len(row.get("pairs") or row.get("samples") or []) != expected_count:
-        raise ValueError(f"{case} missing installed Python timing samples")
+    python_timings(row, expected_count, comparable=state == "COMPARABLE")
+    if "reset_included" in row:
+        python_timings(row["reset_included"], expected_count)
     return row
 
 
@@ -155,12 +198,10 @@ def hip_cpp_samples(case, raw, profile):
         _, case_id, background, sample, warm, window, wall, event = line.split(",")
         if case_id != case:
             raise ValueError("public C++ timing was attributed to the wrong case")
-        warm, window, wall = float(warm), float(window), float(wall)
-        event = float(event) if event else None
-        if (not all(math.isfinite(v) for v in (warm, window, wall)) or
-                warm < PROFILES[profile].warmup_ms or window < MEASUREMENT_MS or wall <= 0 or
-                (event is not None and (not math.isfinite(event) or event <= 0))):
-            raise ValueError("invalid HIP timing sample or measurement window")
+        warm, window, wall = map(check_latency, (warm, window, wall))
+        event = check_latency(event) if event else None
+        if warm < PROFILES[profile].warmup_ms or window < MEASUREMENT_MS:
+            raise ValueError("invalid HIP measurement window")
         groups.setdefault(background, {}).setdefault(int(sample), []).append(
             dict(warm_ms=warm, measure_ms=window, flagcv_sync_wall_us=wall, flagcv_event_us=event))
     if not groups:
@@ -172,7 +213,10 @@ def hip_cpp_samples(case, raw, profile):
             raise ValueError("incomplete HIP public C++ timing rounds")
         timing = {}
         for metric in ("flagcv_sync_wall_us", "flagcv_event_us"):
-            if all(row[metric] is not None for rows in rounds.values() for row in rows):
+            present = [row[metric] is not None for rows in rounds.values() for row in rows]
+            if any(present):
+                if not all(present):
+                    raise ValueError("incomplete HIP public C++ timing metric")
                 timing[metric] = aggregate(median(row[metric] for row in rows) for rows in rounds.values())
         result[name] = dict(classification="CANDIDATE_ONLY", formal_ratios=None, rounds=rounds,
                             timing=timing, diagnostic="no C++ comparator at the same boundary")

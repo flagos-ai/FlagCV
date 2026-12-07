@@ -9,6 +9,10 @@ foreach(width IN ITEMS 16 32 64)
   string(JSON FLAGCV_FP${width}_EPSILON GET
     "${FLAGCV_TOLERANCE_JSON}" floating float${width})
 endforeach()
+string(JSON FLAGCV_FP32_ARITHMETIC_RTOL GET
+  "${FLAGCV_TOLERANCE_JSON}" float32_arithmetic_regression rtol)
+string(JSON FLAGCV_FP32_ARITHMETIC_ATOL GET
+  "${FLAGCV_TOLERANCE_JSON}" float32_arithmetic_regression atol)
 configure_file("${PROJECT_SOURCE_DIR}/tests/cpp/numerical_policy.hpp.in"
   "${FLAGCV_VALIDATION_HEADERS}/numerical_policy.hpp" @ONLY)
 

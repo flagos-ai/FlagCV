@@ -62,7 +62,7 @@ def check_contours(actual, expected, shape):
         points, offsets, hierarchy, counts = contour_views(tensor.cpu(), *shape)
         n, vertices, status, reserved = counts.tolist()
         assert 0 <= n <= hierarchy.numel()//4 and 0 <= vertices <= points.numel()//2
-        assert status == reserved == 0
+        assert status == reserved == 0, "contour tracing reported failure"
         splits = offsets[:n+1].tolist()
         assert splits[0] == 0 and splits[-1] == vertices
         assert all(a < b for a, b in zip(splits, splits[1:]))
@@ -71,9 +71,14 @@ def check_contours(actual, expected, shape):
 
         def polygon(i):
             entries = [tuple(p) for p in vertices_xy[splits[i]:splits[i+1]]]
-            first = entries.index(min(entries))
-            rotated = entries[first:] + entries[:first]
-            return min(tuple(rotated), tuple(rotated[:1] + rotated[:0:-1]))
+            smallest = min(entries)
+            keys = []
+            for first, point in enumerate(entries):
+                if point != smallest:
+                    continue
+                rotated = entries[first:] + entries[:first]
+                keys.extend((tuple(rotated), tuple(rotated[:1] + rotated[:0:-1])))
+            return min(keys)
 
         result = {}
         siblings = {}
@@ -99,6 +104,6 @@ def check_contours(actual, expected, shape):
                 visited.add(i)
                 i = links[i][0]
             assert visited == set(group)
-        return result
+        return n, vertices, result
 
     assert decode(actual) == decode(expected), "contour polygons or hierarchy differ from CPU"

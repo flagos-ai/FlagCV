@@ -277,6 +277,8 @@ def run_case(identifier):
     record = dict(id=identifier, classification=category, error=error, launch=launch,
                   provider_sha256=live.plan_provider()[1], samples=pairs, event_us=event, ratio=ratio)
     if available and automatic:
+        if category == "COMPARABLE":
+            record["classification"] = "CANDIDATE_ONLY"
         wall = []
         for _ in range(11):
             start = time.perf_counter_ns()

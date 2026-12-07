@@ -2,10 +2,10 @@
 
 import csv
 import json
-import math
 from pathlib import Path
 from statistics import median
 
+from helpers.benchmark_protocol import check_latency
 from workloads.core import PYTHON_OPERATORS, canonical, case_id, cpp_cases, python_cases
 
 
@@ -14,13 +14,6 @@ def _inventory(actual, expected, label):
         missing = sorted(set(expected) - set(actual))
         extra = sorted(set(actual) - set(expected))
         raise ValueError(f"{label}: missing={missing[:5]} extra={extra[:5]}")
-
-
-def _check_ms(value):
-    value = float(value)
-    if not math.isfinite(value) or value <= 0:
-        raise ValueError(f"invalid measured latency: {value}")
-    return value
 
 
 def read_cpp(path):
@@ -42,8 +35,8 @@ def read_cpp(path):
                 raise ValueError(f"{key}: C++ correctness failed")
             samples = int(environment["samples"])
             for field in ("device", "api"):
-                values = [_check_ms(x) for x in row[f"{field}_samples_us"].split(";")]
-                if len(values) != samples or median(values) != _check_ms(row[f"{field}_us"]):
+                values = [check_latency(x) for x in row[f"{field}_samples_us"].split(";")]
+                if len(values) != samples or median(values) != check_latency(row[f"{field}_us"]):
                     raise ValueError(f"{key}: C++ {field} samples do not match the reported median")
             destinations = {"explicit": explicit, "setDevice": convenience}
             rows = destinations[row["api"]]
@@ -75,8 +68,8 @@ def read_python(path):
                     raise ValueError(f"{key}: Python workload configuration differs")
                 if row.get("accuracy_checked") is not True or not row.get("kernel_dispatch"):
                     raise ValueError(f"{key}: missing delivery dispatch or correctness evidence")
-                values = [_check_ms(x) for x in row["latency_samples_ms"]]
-                if not values or median(values) != _check_ms(row["latency"]):
+                values = [check_latency(x) for x in row["latency_samples_ms"]]
+                if not values or median(values) != check_latency(row["latency"]):
                     raise ValueError(f"{key}: Python samples do not match the reported median")
                 rows[key] = row
     _inventory(rows, expected, "Python Core")

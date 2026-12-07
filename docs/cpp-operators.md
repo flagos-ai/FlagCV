@@ -97,8 +97,11 @@ their inclusive lower and upper bounds.
 `contourWorkspaceSize(width, height)` bytes. Use a distinct, at least 8-byte
 aligned device allocation. For a source of `width * height` pixels, reserve
 `4 * width * height` point pairs and hierarchy quadruples, the same number plus
-one of offsets, and four counts. After stream completion, the first two counts
-give the valid contour and point prefixes. The caller owns all buffers.
+one of offsets, and four counts. After stream completion, read
+`{contour_count, point_count, status, reserved}`. Status 0 marks valid prefixes.
+Status 1 indicates failure to close a contour or exhausted capacity. Both
+counts are zero and output data must be discarded in that case. The reserved
+value is zero. The caller owns all buffers.
 
 `blobFromImagesWithParams` views a dense NHWC batch as a C3 image whose height
 is batch size times the input height. The caller allocates the FP32 NCHW output

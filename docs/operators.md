@@ -50,7 +50,11 @@ See [Numerical Accuracy](testing.md#numerical-accuracy) for reference rules and
 | `thead` | — | PPU | — | Preview |
 | `ascend` | — | CANN | — | Planned |
 
-Validated entries have passed device functionality and installation integration
-checks with the listed toolchain. Preview entries have backend implementations
-awaiting device validation. See [Device Tests](testing.md#device-tests) for setup
-and [Benchmarks](benchmark.md#native-baselines) for native comparator support.
+Validated entries record Core device functionality and installation checks with
+the listed toolchain. The extended acceptance described here was run on BW1000
+and covers the three added Core operators and the representative Prepared
+Imgproc installation cases. Record coverage by operator for each other target
+when reporting newly validated configurations. Preview entries have backend
+implementations awaiting device validation. See [Device Tests](testing.md#device-tests)
+for setup and [Benchmarks](benchmark.md#native-baselines) for native comparator
+support.

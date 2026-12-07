@@ -70,13 +70,16 @@ def _straight_run(labels, x, y, d, w, h, stop_x, stop_y, number):
 
 
 @triton.jit
-def _trace(labels, points, w, h, x0, y0, starting, number, count, write):
+def _trace(labels, points, w, h, x0, y0, starting, number, count, write, max_steps):
+    capacity = 4 * w * h
+    closed = True
+    valid = True
     initial, first = _neighbor(labels, x0, y0, w, h, starting, 1)
     if initial == 8:
         tl.store(labels + y0 * w + x0, -number)
         if write:
-            tl.store(points + 2 * count, x0)
-            tl.store(points + 2 * count + 1, y0)
+            tl.store(points + 2 * count, x0, count < capacity)
+            tl.store(points + 2 * count + 1, y0, count < capacity)
             count += 1
     else:
         stop_x, stop_y = _move(x0, y0, first)
@@ -84,33 +87,36 @@ def _trace(labels, points, w, h, x0, y0, starting, number, count, write):
         incoming = first
         closed = False
         steps = 0
-        while (~closed) & (steps < 8 * w * h):
+        while (~closed) & (steps < max_steps) & (count <= capacity) & valid:
             offset, d = _neighbor(labels, x, y, w, h, incoming, -1)
-            nx, ny = _move(x, y, d)
-            right = ((incoming + 7) & 7) < offset
-            idx = y * w + x
-            prev = tl.load(labels + idx)
-            tl.store(labels + idx, tl.where(right, -number, number), right | (prev == 1))
-            turn = d != ((incoming + 4) & 7)
-            if write & turn:
-                tl.store(points + 2 * count, x, count < 4 * w * h)
-                tl.store(points + 2 * count + 1, y, count < 4 * w * h)
-                count += 1
-            closed = (nx == x0) & (ny == y0) & (x == stop_x) & (y == stop_y)
-            if (~turn) & (~closed):
-                dx, dy, advance = _straight_run(labels, x, y, d, w, h, stop_x, stop_y, number)
-                nx += dx
-                ny += dy
-                steps += advance
-            x, y = nx, ny
-            incoming = (d + 4) & 7
-            steps += 1
-    return count
+            valid = offset < 8
+            if valid:
+                nx, ny = _move(x, y, d)
+                right = ((incoming + 7) & 7) < offset
+                idx = y * w + x
+                prev = tl.load(labels + idx)
+                tl.store(labels + idx, tl.where(right, -number, number), right | (prev == 1))
+                turn = d != ((incoming + 4) & 7)
+                if write & turn:
+                    tl.store(points + 2 * count, x, count < capacity)
+                    tl.store(points + 2 * count + 1, y, count < capacity)
+                    count += 1
+                closed = (nx == x0) & (ny == y0) & (x == stop_x) & (y == stop_y)
+                if (~turn) & (~closed):
+                    dx, dy, advance = _straight_run(labels, x, y, d, w, h, stop_x, stop_y, number)
+                    nx += dx
+                    ny += dy
+                    steps += advance
+                x, y = nx, ny
+                incoming = (d + 4) & 7
+                steps += 1
+    return count, valid & closed & (count <= capacity)
 
 
 @triton.jit
-def contour_trace(labels_ptr, masks_ptr, meta_ptr, points_ptr, offsets_ptr, hierarchy_ptr, counts_ptr,
-                  width, height, groups: tl.constexpr, TREE: tl.constexpr, ROW_BLOCK: tl.constexpr):
+def _contour_trace(labels_ptr, masks_ptr, meta_ptr, points_ptr, offsets_ptr, hierarchy_ptr, counts_ptr,
+                   width, height, groups: tl.constexpr, TREE: tl.constexpr, ROW_BLOCK: tl.constexpr,
+                   max_steps):
     # Each label stores (parent label, hole flag, emitted index, last emitted child).
     tl.store(meta_ptr + 4, 0)
     tl.store(meta_ptr + 5, 1)
@@ -123,7 +129,8 @@ def contour_trace(labels_ptr, masks_ptr, meta_ptr, points_ptr, offsets_ptr, hier
     cursor = 0
     limit = virtual_stride * height
     Scan: tl.constexpr = 2048
-    while cursor < limit:
+    valid = True
+    while (cursor < limit) & valid:
         candidate = cursor + tl.arange(0, Scan)
         mask = tl.load(masks_ptr + candidate // 32, candidate < limit, 0).to(tl.uint32)
         pending = ((mask >> (candidate % 32).to(tl.uint32)) & 1) != 0
@@ -138,7 +145,7 @@ def contour_trace(labels_ptr, masks_ptr, meta_ptr, points_ptr, offsets_ptr, hier
             outer = (values == 1) & (left == 0)
             hole = (~outer) & (values > 0) & (right == 0)
             first = tl.min(tl.where(pending & (outer | hole), candidate, limit), 0)
-            if first < limit:
+            if (first < limit) & (label < width * height + 1):
                 x, y = first % virtual_stride, first // virtual_stride
                 here = _pixel(labels_ptr, x, y, width, height)
                 hole_start = (here != 1) | (_pixel(labels_ptr, x - 1, y, width, height) != 0)
@@ -172,15 +179,26 @@ def contour_trace(labels_ptr, masks_ptr, meta_ptr, points_ptr, offsets_ptr, hier
                     tl.store(meta_ptr + 4 * parent + 3, emitted)
                     tl.store(offsets_ptr + emitted, vertices)
                     emitted += 1
-                vertices = _trace(labels_ptr, points_ptr, width, height, x, y,
-                                  tl.where(hole_start, 0, 4), label, vertices, publish)
+                vertices, valid = _trace(labels_ptr, points_ptr, width, height, x, y,
+                                         tl.where(hole_start, 0, 4), label, vertices, publish,
+                                         max_steps)
                 cursor = first + 1
             else:
+                valid = first == limit
                 cursor += Scan
         else:
             cursor += Scan
+    if not valid:
+        emitted, vertices = 0, 0
     tl.store(offsets_ptr + emitted, vertices)
     tl.store(counts_ptr, emitted)
     tl.store(counts_ptr + 1, vertices)
-    tl.store(counts_ptr + 2, 0)
+    tl.store(counts_ptr + 2, (~valid).to(tl.int32))
     tl.store(counts_ptr + 3, 0)
+
+
+@triton.jit
+def contour_trace(labels_ptr, masks_ptr, meta_ptr, points_ptr, offsets_ptr, hierarchy_ptr, counts_ptr,
+                  width, height, groups: tl.constexpr, TREE: tl.constexpr, ROW_BLOCK: tl.constexpr):
+    _contour_trace(labels_ptr, masks_ptr, meta_ptr, points_ptr, offsets_ptr, hierarchy_ptr, counts_ptr,
+                   width, height, groups, TREE, ROW_BLOCK, 8 * width * height)
