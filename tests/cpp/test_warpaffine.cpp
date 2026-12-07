@@ -98,6 +98,13 @@ void run_case(flagcv::Handle& handle, const Stream& stream, int type, cv::Size s
   flagcv::warpAffine(handle, src.view(), dst.view(), matrix, mode.flagcv,
                      border.flagcv, value, inverse, stream.value);
   const cv::Mat got = dst.download(stream);
+  if (type == CV_8UC1 && source_size.width == 53 && mode.flagcv == Interpolation::kNearest &&
+      border.flagcv == Border::kConstant && !inverse) {
+    flagcv_test::check_convenience(dst, stream, got, [&] {
+      flagcv::warpAffine(src.view(), dst.view(), matrix, mode.flagcv, border.flagcv,
+                         value, inverse, stream.value);
+    });
+  }
   require(bytes_equal(src.host, src.download(stream)), "warpAffine changed its input");
   compare_pixels(got(dst.roi), reference, mode.flagcv == Interpolation::kNearest, directed);
   cv::Mat checked = got.clone();
@@ -212,6 +219,7 @@ int main(int argc, char** argv) {
 #else
     flagcv::Handle handle;
 #endif
+    flagcv::setDevice(handle.backend());
     cv::setNumThreads(1);
     const Stream default_stream(false), native_stream;
     const bool u16_linear_c3 = argc == 2 && std::string(argv[1]) == "--u16-linear-c3";

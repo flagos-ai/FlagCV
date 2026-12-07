@@ -67,6 +67,11 @@ void test_borders(Handle& handle, const TestStream& native, const TestStream& de
         output.upload(stream.value);
         copyMakeBorder(handle,src,output.view(),pad,mode.first,value,
                        use_parent?&parent_view:nullptr,stream.value);
+        if (depth == CV_8U && cn == 3 && use_parent && mode.first == Border::kReflect) {
+          check_convenience(output, stream, output.download(stream), [&] {
+            copyMakeBorder(src, output.view(), pad, mode.first, value, &parent_view, stream.value);
+          });
+        }
         compare_view(output,stream,reference);
         require(bytes_equal(parent.download(stream),parent.host),"parent guard or pixels changed");
       }
@@ -97,6 +102,13 @@ void test_fixed_threshold(Handle& handle, const TestStream& native, const TestSt
       const auto actual=threshold(handle,input.view(),output.view(),limit,11.5,
                                   static_cast<ThresholdMode>(mode),false,stream.value);
       require(expected==actual,"fixed threshold return differs");
+      if (depth == CV_8U && mode == 0 && limit == 3.0) {
+        check_convenience(output, stream, output.download(stream), [&] {
+          const auto value = threshold(input.view(), output.view(), limit, 11.5,
+                                       ThresholdMode::kBinary, false, stream.value);
+          require(value == actual, "convenience threshold return differs");
+        });
+      }
       compare_view(output,stream,reference);
     }
     require(bytes_equal(input.download(stream),input.host),"threshold changed source bytes");
@@ -145,6 +157,18 @@ void test_automatic(Handle& handle, const TestStream& native, const TestStream& 
         std::int32_t signed_cutoff=0;
         cuda_check(cudaMemcpy(&signed_cutoff,independent.ptr,sizeof(signed_cutoff),cudaMemcpyDeviceToHost));
         require(signed_cutoff==ret,"asynchronous dry-run result differs");
+        if (method == AutomaticThreshold::kOtsu && depth == CV_8U && mode == 0) {
+          const auto pixels = output.download(native);
+          check_convenience(output, native, pixels, [&] {
+            thresholdAuto(input.view(), output.view(), 42, ThresholdMode::kBinary, method,
+                          {independent.ptr, bytes}, false, native.value);
+          });
+          check_convenience(output, native, pixels, [&] {
+            const auto value = thresholdAutoHost(input.view(), output.view(), 42,
+                ThresholdMode::kBinary, method, {scratch.ptr, bytes}, false, native.value);
+            require(value == actual, "convenience automatic threshold return differs");
+          });
+        }
       }
       rejects([&] { thresholdAuto(handle,input.view(),output.view(),42,ThresholdMode::kBinary,
                          method,{scratch.ptr,bytes-1},false,native.value); });
@@ -248,6 +272,7 @@ int main(int argc,char** argv) {
 #else
     Handle handle;
 #endif
+    flagcv::setDevice(handle.backend());
     const TestStream native, default_stream(false);
     test_borders(handle,native,default_stream);
     test_fixed_threshold(handle,native,default_stream);

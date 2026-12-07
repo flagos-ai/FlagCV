@@ -6,7 +6,6 @@
 # Adapted from opencv_contrib 2f5682ba, modules/triton/kernels/warpaffine_cpu.py.
 #
 # GPU affine sampling with the selected OpenCV CPU coordinate and rounding rules.
-# The cpu prefix describes the arithmetic, not where execution takes place.
 # M maps destination pixels to source coordinates after host-side inversion if needed.
 # Row strides count typed elements; border indices are source pixel indices.
 

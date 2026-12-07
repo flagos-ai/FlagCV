@@ -1,11 +1,13 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Generate FlagCV cvtColor coefficient data from a pinned contrib and OpenCV build."""
 
 import argparse
+import subprocess
 from hashlib import sha256
 from pathlib import Path
-import subprocess
 from tempfile import TemporaryDirectory
-
 
 COMMIT = "2f5682ba"
 OPENCV = "40738fb16ceddb5fb3fea747585f7ce6abb0605b"
@@ -13,14 +15,20 @@ OPENCV = "40738fb16ceddb5fb3fea747585f7ce6abb0605b"
 
 def source(contrib, name):
     return subprocess.check_output(
-        ["git", "-C", str(contrib), "show", f"{COMMIT}:modules/triton/src/runtime/{name}"],
+        [
+            "git",
+            "-C",
+            str(contrib),
+            "show",
+            f"{COMMIT}:modules/triton/src/runtime/{name}",
+        ],
         text=True,
     )
 
 
 def between(text, marker, end):
     i = text.index(marker)
-    return text[i:text.index(end, i)]
+    return text[i : text.index(end, i)]
 
 
 def main():
@@ -32,7 +40,8 @@ def main():
     parser.add_argument("--cxx", default="c++")
     args = parser.parse_args()
     cpu_id = subprocess.check_output(
-        ["git", "-C", str(args.opencv_source), "rev-parse", "HEAD"], text=True).strip()
+        ["git", "-C", str(args.opencv_source), "rev-parse", "HEAD"], text=True
+    ).strip()
     if cpu_id != OPENCV:
         raise SystemExit(f"expected OpenCV {OPENCV}, found {cpu_id}")
     header = source(args.contrib, "cvtcolor.hpp")
@@ -40,7 +49,9 @@ def main():
     spec = between(header, "enum class Op", "// The table.")
     arrays = between(header, "struct LabLuvTables", "// Built on first use")
     supported = between(code, "const CodeSpec TABLE[] = {", "\n};") + "\n};"
-    generation = between(code, "namespace\n{\n\nconst int kLabShift", "std::string signature(")
+    generation = between(
+        code, "namespace\n{\n\nconst int kLabShift", "std::string signature("
+    )
     source_code = rf"""#include <opencv2/core.hpp>
 #include <opencv2/core/softfloat.hpp>
 #include <algorithm>
@@ -58,7 +69,8 @@ def main():
 
 template<class Value>
 void write(std::ofstream& output, const std::vector<Value>& values) {{
-    output.write(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(Value));
+    output.write(reinterpret_cast<const char*>(values.data()),
+                 values.size() * sizeof(Value));
 }}
 
 int main(int argc, char** argv) {{
@@ -70,7 +82,8 @@ int main(int argc, char** argv) {{
     for (auto c : TABLE) {{
         if (c.op == Op::Xyz || c.op == Op::Lab || c.op == Op::Luv)
             coeffs_for(c.code, c.k);
-        row << "{{" << '"' << c.name << '"' << ", " << c.code << ", static_cast<Op>(" << int(c.op)
+        row << "{{" << '"' << c.name << '"' << ", " << c.code
+            << ", static_cast<Op>(" << int(c.op)
             << "), " << c.scn << ", " << c.dcn << ", " << c.blue << ", " << c.inverse
             << ", " << c.hrange << ", {{" << c.perm[0] << ", " << c.perm[1] << ", "
             << c.perm[2] << ", " << c.perm[3] << "}}, " << c.gb << ", " << c.swg
@@ -107,8 +120,19 @@ int main(int argc, char** argv) {{
         exe = root / "generate"
         cpp.write_text(source_code)
         subprocess.run(
-            [args.cxx, "-std=c++17", "-O2", "-ffp-contract=off", f"-I{include}", str(cpp),
-             f"-L{library}", f"-Wl,-rpath,{library}", "-lopencv_core", "-o", str(exe)],
+            [
+                args.cxx,
+                "-std=c++17",
+                "-O2",
+                "-ffp-contract=off",
+                f"-I{include}",
+                str(cpp),
+                f"-L{library}",
+                f"-Wl,-rpath,{library}",
+                "-lopencv_core",
+                "-o",
+                str(exe),
+            ],
             check=True,
         )
         subprocess.run([str(exe), str(args.output.resolve())], check=True)

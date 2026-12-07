@@ -89,6 +89,15 @@ inline bool bytes_equal(const cv::Mat& a, const cv::Mat& b) {
   return true;
 }
 
+template <typename Call>
+void check_convenience(const Image& destination, const Stream& stream,
+                       const cv::Mat& explicit_output, Call call) {
+  destination.upload(stream.value);
+  call();
+  require(bytes_equal(destination.download(stream), explicit_output),
+          "convenience overload output differs from explicit Handle");
+}
+
 inline bool pixels_match(const cv::Mat& actual, const cv::Mat& expected, bool bitwise = false) {
   if (actual.size() != expected.size() || actual.type() != expected.type()) return false;
   const int depth = expected.depth();

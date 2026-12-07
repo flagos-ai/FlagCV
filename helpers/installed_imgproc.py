@@ -1,0 +1,107 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Run representative installed Imgproc cases from the pytest/Optest entry points."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from helpers.baseline import comparison
+from workloads.imgproc import representative_cases
+
+
+def installed_cases():
+    return [
+        pytest.param(name, ids, marks=getattr(pytest.mark, name), id=name)
+        for name, ids in representative_cases().items()
+    ]
+
+
+def run_installed(request, tmp_path, case_ids, *, verify_only):
+    prefix = os.environ.get("FLAGCV_IMGPROC_PREFIX")
+    if not prefix:
+        pytest.skip("Set FLAGCV_IMGPROC_PREFIX to a relocated Imgproc installation")
+    if request.config.getoption("ref_as_candidate") or request.config.getoption(
+        "override"
+    ):
+        pytest.skip("Installed Imgproc cases exercise the packaged candidate")
+    prefix = Path(prefix).resolve()
+    manifests = list(prefix.glob("**/flagcv/benchmark/imgproc/live-install.json"))
+    if len(manifests) != 1:
+        raise ValueError("expected one installed Imgproc benchmark package")
+    data = manifests[0].parents[2]
+    report = tmp_path / "imgproc.json"
+    command = [
+        sys.executable,
+        str(data / "benchmark" / "imgproc_live.py"),
+        "--prefix",
+        str(prefix),
+        "--output",
+        str(report),
+        "--profile",
+        request.config.getoption("benchmark_profile"),
+    ]
+    if verify_only:
+        command.append("--verify-only")
+    if device_uuid := os.environ.get("FLAGCV_IMGPROC_DEVICE_UUID"):
+        command.extend(("--device-uuid", device_uuid))
+    for case_id in case_ids:
+        command.extend(("--case", case_id))
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        (str(data), str(data / "compiler"), env.get("PYTHONPATH", ""))
+    )
+    subprocess.run(command, env=env, check=True)
+    result = json.loads(report.read_text())
+    if (
+        result["status"] != "PASS"
+        or [row["case"] for row in result["rows"]] != case_ids
+    ):
+        raise ValueError("installed Imgproc report does not cover the requested cases")
+    request.config._evaluation.calls += len(result["rows"])
+    return result
+
+
+def benchmark_details(operator, report):
+    rows = []
+    for row in report["rows"]:
+        result = row["python"]
+        times = result.get("event_us") or {"flagcv": result["flagcv_us"]}
+        baseline = times.get(
+            "baseline", times.get("opencv_cuda", result.get("opencv_cuda_us"))
+        )
+        comparable = result["classification"] == "COMPARABLE"
+        speedup = result["ratio"] if comparable else None
+        native_status = {
+            "COMPARABLE": "passed",
+            "SEMANTICS_DIFFER": "not_equivalent",
+            "NATIVE_LAYOUT_CHANGED": "not_equivalent",
+        }.get(result["classification"], "unavailable")
+        rows.append(
+            {
+                "case_id": row["case"],
+                "shape_detail": row["case"],
+                "config": {"op_name": operator, "fixture": row["fixture"]["data"]},
+                "latency": times["flagcv"] / 1000,
+                "latency_base": baseline / 1000 if comparable else None,
+                "speedup": speedup,
+                "timing_protocol": report["python_timing_protocol"],
+                "native_status": native_status,
+                "native_reason": None if comparable else result["classification"],
+                **comparison(
+                    native_status,
+                    speedup,
+                    {
+                        "compared_speedup": None,
+                        "base_raw_speedup": None,
+                        "base_miss_reason": "missing qualified external baseline",
+                    },
+                ),
+            }
+        )
+    return [{"dtype": "mixed", "result": rows}]

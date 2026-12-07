@@ -25,7 +25,8 @@ and set `FLAGCV_BUILD_TESTS=OFF` and `FLAGCV_BUILD_BENCHMARKS=OFF`.
 
 ## Device Tests
 
-Choose one backend and the matching [validated toolchain](operators.md#hardware-support).
+Choose one of the [validated backends](operators.md#hardware-support) and its
+toolchain below.
 Use separate build directories and caches for different backends.
 
 | Backend | SDK setup | CMake test option | CTest label |
@@ -36,13 +37,13 @@ Use separate build directories and caches for different backends.
 
 ### NVIDIA environment
 
-Use the exact `flagtree-nvidia` version in the support table. The NVIDIA provider
-requires that distribution and its bundled Triton 3.6.0. Install the wheel in a
-separate directory and make it visible to the compiler process. Set
-`FLAGTREE_VERSION` to the version listed for NVIDIA.
+The validated H100 and H20 (SM90) setup uses CUDA Toolkit 12.8.93. The NVIDIA
+provider requires the exact `flagtree-nvidia` release shown below and its
+bundled Triton 3.6.0. Install the wheel in a separate directory and make it
+visible to the compiler process.
 
 ```bash
-: "${FLAGTREE_VERSION:?Set FLAGTREE_VERSION from the NVIDIA entry in operators.md}"
+FLAGTREE_VERSION=0.7.1.dev20261125
 python -m pip install --no-deps --target /opt/flagcv-flagtree \
   --index-url https://resource.flagos.net/repository/flagos-pypi-daily/simple/ \
   "flagtree-nvidia==$FLAGTREE_VERSION"
@@ -58,9 +59,17 @@ test device, for example by GPU UUID.
 ### AMD and Hygon environments
 
 Activate the ROCm or DTK environment and its compatible FlagTree installation.
+Use the versions validated for your device.
+
+| Device | SDK | FlagTree |
+| --- | --- | --- |
+| W7900D (`gfx1100`, wave32) | ROCm 7.2.4 | `0.7.0+amd3.6` |
+| BW1000 (`gfx936`, wave64) | DTK 26.04 | `0.7.0+hcu3.6` |
+| BW1101 (`gfx938`, wave64) | DTK 26.10 | `0.7.1a1+hcu3.6` |
+
 Both backends use their SDK's `hip::host` CMake target and a Triton target in
-`hip:<architecture>:<wave-width>` form. Use the backend name from the table
-when constructing a `Handle` or setting `GEMS_VENDOR`. Select the device with
+`hip:<architecture>:<wave-width>` form. Use `amd` or `hygon` when constructing
+a `Handle` or setting `GEMS_VENDOR`. Select the device with
 the SDK's device visibility settings, for example `HIP_VISIBLE_DEVICES`.
 
 ### Build and run

@@ -5,7 +5,6 @@
 #
 # Source: opencv_contrib 2f5682ba, modules/triton/kernels/cvtcolor_cpu.py.
 # GPU colour conversions reproducing selected OpenCV CPU arithmetic.
-# The cpu prefix denotes numerical compatibility; this file runs on the GPU.
 # Source references below name OpenCV 5.0.0 imgproc files/symbols; row strides are
 # typed elements. The host CodeSpec supplies operation and coefficient constexprs.
 #
@@ -19,16 +18,14 @@
 # in the row. A fixed CPU build/input is deterministic, but these conversions are outside
 # this module's selected portable numerical target and are refused explicitly.
 #
-# Specialisation policy is the same as the resize kernels: channel counts and the operation
-# are constexprs, every other runtime argument is do_not_specialize, so the compile key is
-# something C++ can compute exactly.
+# The compiler builds an explicit signature with channel and operation constexprs.
+# Lowering supplies runtime strides and alignment or divisibility hints.
 
 import triton
 import triton.language as tl
 
-# Operation ids. tl.constexpr, not plain ints: Triton rejects a global that is not a
-# constexpr inside a kernel, and each id becoming its own binary is what lets the branches
-# below fold away instead of costing a runtime compare per pixel.
+# Define constants used by @triton.jit with tl.constexpr so Triton can resolve
+# their values at compile time.
 OP_GRAY = tl.constexpr(0)      # BGR/RGB (3 or 4 ch) -> gray (1 or 4 ch)
 OP_PERMUTE = tl.constexpr(1)   # a pure channel gather/insert (BGR<->RGB, add/drop alpha)
 OP_YUV = tl.constexpr(2)       # BGR/RGB <-> YUV
@@ -41,10 +38,6 @@ OP_LAB = tl.constexpr(8)       # BGR/RGB <-> Lab (integer, lab_shift = 12)
 OP_LUV = tl.constexpr(9)       # BGR/RGB <-> Luv (integer; sRGB forward is a 33^3 LUT)
 OP_YUV422 = tl.constexpr(10)   # 4:2:2 interleaved UYVY/YUY2/YVYU <-> colour (CV_8UC2 pixels)
 OP_YUV420 = tl.constexpr(11)   # NV12/NV21 semi-planar 4:2:0 -> colour (one CV_8UC1, 3H/2 rows)
-
-# Every constant a kernel body touches must be a tl.constexpr: Triton rejects a plain
-# module global inside @triton.jit. (Annotating with `: tl.constexpr` is NOT the same
-# thing and does not work.) Values are OpenCV's own.
 
 # color.simd_helpers.hpp
 GRAY_SHIFT = tl.constexpr(15)

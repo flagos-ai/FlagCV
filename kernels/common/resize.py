@@ -5,7 +5,6 @@
 #
 # Source: opencv_contrib 2f5682ba, modules/triton/kernels/resize_cpu.py.
 # GPU resize kernels reproducing the selected OpenCV CPU sampling and rounding.
-# The cpu prefix describes numerical behavior; every kernel here runs on the GPU.
 # src/dst_rs and src/dst_bs are row/batch strides in typed elements, not bytes.
 # xofs/yofs hold source pixel/row indices; ax/by/byf hold interpolation weights.
 
@@ -46,9 +45,8 @@ def _cpu_tile(row0, col0, dst_h, W, cn: tl.constexpr, BLOCK_H: tl.constexpr, BLO
     return rows, px, rows < dst_h, px < dst_w, dst_w
 
 
-# Compile identity: cn and tile dimensions are explicit constexprs. Runtime
-# arguments, including pointers, are do_not_specialize, so the C++ runtime need
-# not reproduce implicit Triton value/alignment specialization keys.
+# The compiler builds an explicit signature with channel and tile constexprs.
+# Lowering supplies runtime strides and alignment or divisibility hints.
 #
 # Tile layout: area kernels count output pixels on grid axis 1; nearest and
 # separable kernels count channel values. Both use BLOCK_H output rows.

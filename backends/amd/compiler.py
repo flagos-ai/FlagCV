@@ -61,6 +61,14 @@ def kernel_config(request):
     return tuning, num_warps, grid
 
 
+def pointer_attributes(request, tuning):
+    # The vector route is selected only for source and output byte spans
+    # bounded by INT32_MAX. It clamps source taps and bounds stores.
+    if request["kernel"] == "warp_perspective_c4" and tuning.get("VECTOR_C4"):
+        return [["tt.pointer_range", 32]]
+    return []
+
+
 def qualify(target, version, compiler_module):
     name = f"{target.backend}:{target.arch}:{target.warp_size}"
     if name not in TARGETS or version != "3.6.0" or compiler_module != "triton.backends.amd.compiler":

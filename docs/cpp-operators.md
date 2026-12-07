@@ -13,11 +13,12 @@ Each operand may have an independent byte pitch and a base offset aligned to
 its element size. Lowering validates layout and operand compatibility before compilation
 or launch.
 
-The listed operators accept exact source/destination aliasing and disjoint views.
+The original six Core operators accept exact source/destination aliasing and
+disjoint views.
 Lowering rejects partial pixel overlap. Add, subtract, AND and NOT accept an
 8U single-channel mask and preserve existing destination pixels wherever it
 is zero; initialize the destination before a masked call. See the
-[operator inventory](operators.md) for the supported depth/channel matrix.
+[operator index](operators.md) for supported depths and capabilities.
 
 Both C++ forms follow the OpenCV CUDA argument order.
 `multiply(src1, src2, dst, scale = 1.0, dtype = -1, stream = nullptr)`.
@@ -68,7 +69,8 @@ scratch must stay valid through stream completion. Upload prepared tables
 before the first use and keep them immutable while any kernel uses them.
 
 - `resize` and `resizeBatch` use `ResizePlan`. The plan determines the output
-  size. The batch overload takes independent byte pitches between images.
+  size and accepts one, three or four channels. The batch overload takes
+  independent byte pitches between images.
 - `cvtColorOutput` gives the size and channel count for allocation.
   `cvtColorTableKind` and `cvtColorTableData` identify the required table
   payload. Use empty workspace for a table-free route. The [table instructions](../tables/cvtcolor/README.md)
@@ -82,9 +84,10 @@ before the first use and keep them immutable while any kernel uses them.
   Gaussian overload takes a separate intermediate image. See
   [Spatial Filters](spatial-filters.md) for the supported depth combinations and
   coefficient and rounding semantics.
-- `threshold` returns a host-derived value in fixed modes. `thresholdAuto`
-  leaves its selected value in device scratch. `thresholdAutoHost` waits
-  for the supplied stream and copies the selected value to the host.
+- `threshold` returns a host-derived value in fixed modes. Otsu accepts 8U and
+  16U C1 images, and Triangle accepts 8U C1. `thresholdAuto` leaves its selected
+  value in device scratch. `thresholdAutoHost` waits for the supplied stream
+  and copies the selected value to the host.
 
 See the declarations for per-operator overlap, layout and rejection rules.
 
@@ -93,9 +96,10 @@ See the declarations for per-operator overlap, layout and rejection rules.
 `inRange` writes an 8U mask. A pixel passes when all its channels fall within
 their inclusive lower and upper bounds.
 
-`findContours` accepts a binary 8U C1 image and a caller-owned workspace of
-`contourWorkspaceSize(width, height)` bytes. Use a distinct, at least 8-byte
-aligned device allocation. For a source of `width * height` pixels, reserve
+`findContours` accepts a tightly packed binary 8U C1 image up to 4096 pixels
+wide and `2^24` pixels total. Use a distinct device allocation of at least
+`contourWorkspaceSize(width, height)` bytes aligned to 8 bytes. For a source
+of `width * height` pixels, reserve
 `4 * width * height` point pairs and hierarchy quadruples, the same number plus
 one of offsets, and four counts. After stream completion, read
 `{contour_count, point_count, status, reserved}`. Status 0 marks valid prefixes.

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from helpers.baseline import comparison, external_result, measured_transfer, summarize
+from helpers.baseline import comparison, external_result, summarize
 from helpers.benchmark_protocol import PROFILES
 from runtime.identity import identify
 from workloads.core import case_id, python_cases, shape_key
@@ -20,26 +20,28 @@ def test_extended_inventory_keeps_distinct_outputs_and_operator_names():
         assert all(row["config"]["op_name"] == op for row in rows)
 
 
-def test_validated_transfer_gates_error_stability_and_physical_device():
-    target = {"uuid": "test-id", "vendor": "hygon", "arch": "gfx936",
-              "compute_units": 80, "memory_bytes": 1234}
+def test_legacy_copy_proxy_cannot_qualify_in_range(tmp_path):
+    row = next(iter(python_cases("inRange")))[1]
+    cfg = row["config"]
+    target = {"uuid": "test-id", "vendor": "hygon", "chip": "BW1000",
+              "arch": "gfx936", "compute_units": 80, "memory_bytes": 1234}
     record = {
-        "latency_ms": 1,
+        "config": cfg, "latency_ms": .004, "timing_protocol": PROTOCOL,
         "device_transfers": [{
             **target, "target_uuid": target["uuid"],
             "reference_proxy_ms": [1, 1, 1], "target_proxy_ms": [2, 2, 2],
-            "target_equivalent_ms": [10, 10, 10], "target_equivalent_api": "fixture",
-            "evidence": "fixture",
+            "target_equivalent_ms": [.04, .04, .04],
+            "target_equivalent_api": "fixture", "evidence": "fixture",
         }],
     }
-    scale, reason, details = measured_transfer(record, target)
-    assert scale == .5 and reason is None and details["worst_factor_error"] == 5
-    row = record["device_transfers"][0]
-    row["target_equivalent_ms"] = [10.01]*3
-    assert "exceeds 5×" in measured_transfer(record, target)[1]
-    row["target_equivalent_ms"] = [2, 4, 2]
-    assert "fluctuates" in measured_transfer(record, target)[1]
-    assert "physical" in measured_transfer(record, {**target, "uuid": "other"})[1]
+    path = tmp_path / "base.json"
+    path.write_text(json.dumps({"inRange": {"shapes": {
+        shape_key(cfg): {row["dtype"]: record},
+    }}}))
+    result = external_result(path, row, .002, PROTOCOL, target)
+    assert result["base_raw_speedup"] == 2.0
+    assert result["compared_speedup"] is None
+    assert comparison("unavailable", None, result)["formal_status"] == "raw_only"
 
 
 @pytest.fixture

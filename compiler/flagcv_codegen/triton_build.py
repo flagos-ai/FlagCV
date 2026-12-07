@@ -131,16 +131,14 @@ def compile_jit(request, provider, num_stages=1):
     _check_arguments(fn, request, tuning)
 
     signature, constexprs, attrs = {}, {}, {}
-    # This alias is emitted only after lowering checks both byte spans against
-    # INT32_MAX. The vector helper clamps every source tap and bounds stores.
-    buffer32 = (request["kernel"] == "warp_perspective_c4" and
-                request["target"] == "hip:gfx1100:32" and tuning.get("VECTOR_C4", False))
+    pointer_attributes = getattr(provider, "pointer_attributes", None)
+    additional_attrs = pointer_attributes(request, tuning) if pointer_attributes else []
     for index, image in enumerate(request["images"]):
         signature[image["name"] + "_ptr"] = "*" + DEPTH_TO_TRITON[image["depth"]]
         if image.get("aligned16"):
             attrs[(index,)] = [["tt.divisibility", 16]]
-        if buffer32:
-            attrs.setdefault((index,), []).append(["tt.pointer_range", 32])
+        if additional_attrs:
+            attrs.setdefault((index,), []).extend(additional_attrs)
     for offset, param in enumerate(request["params"]):
         if param["type"] == "constexpr":
             signature[param["name"]] = "constexpr"

@@ -121,6 +121,14 @@ void gaussian_case(Handle& handle, const Stream& upload, const Stream& use, int 
             else
               flagcv::GaussianBlur(h, s, d, plan, workspace, stream);
           });
+  if (depth == CV_8U && channels == 3 && image.width == 31 &&
+      options.border == Border::kReflect101 && !scratch) {
+    Table tables(plan.table(), upload);
+    upload.wait();
+    flagcv_test::check_convenience(dst, use, dst.download(use), [&] {
+      flagcv::GaussianBlur(src.view(), dst.view(), plan, tables.view(), use.value);
+    });
+  }
   if (scratch) {
     auto actual = scratch->download(use);
     scratch->pixels().copyTo(actual(scratch->roi));
@@ -140,6 +148,13 @@ void correlation_case(Handle& handle, const Stream& upload, const Stream& use,
           [&](auto& h, const auto& s, const auto& d, auto workspace, auto stream) {
             flagcv::filter2D(h, s, d, plan, workspace, stream);
           });
+  if (src.host.depth() == CV_8U && kernel.width == 13) {
+    Table tables(plan.table(), upload);
+    upload.wait();
+    flagcv_test::check_convenience(dst, use, dst.download(use), [&] {
+      flagcv::filter2D(src.view(), dst.view(), plan, tables.view(), use.value);
+    });
+  }
 }
 
 void filter_opencv_coefficients(Handle& handle, const Stream& upload, const Stream& use) {
@@ -331,7 +346,7 @@ void filter_u16_saturation(Handle& handle, const Stream& upload, const Stream& u
   std::cout << "filter2D U16 saturation and rounding controls passed\n";
 }
 
-void filter_s18_reference(Handle& handle, const Stream& upload, const Stream& use) {
+void filter_cancellation_and_rounding_cases(Handle& handle, const Stream& upload, const Stream& use) {
   const auto run = [&](Image& src, Image& dst, const std::array<double, 81>& weights,
                        double delta, Border edge, const cv::Mat& expected) {
     const Filter2DPlan plan({9, 9}, weights.data(), depth_for(src.host.depth()),
@@ -391,7 +406,7 @@ void filter_s18_reference(Handle& handle, const Stream& upload, const Stream& us
     }
     run(u8, u8_dst, weights, 3, border, expected);
   }
-  std::cout << "filter2D S18 reference controls passed\n";
+  std::cout << "filter2D cancellation and rounding cases passed\n";
 }
 
 void filter_three_tap_reference(Handle& handle, const Stream& upload, const Stream& use) {
@@ -652,6 +667,7 @@ int main(int argc, char** argv) {
 #else
     Handle handle;
 #endif
+    flagcv::setDevice(handle.backend());
     cv::setNumThreads(1);
     const Stream upload, default_stream(false), custom;
     if (argc == 2 && std::string_view(argv[1]) == "--gaussian-boundary")
@@ -672,8 +688,9 @@ int main(int argc, char** argv) {
       filter_u16_saturation(handle, upload, custom);
       return 0;
     }
-    if (argc == 2 && std::string_view(argv[1]) == "--filter2d-s18-reference") {
-      filter_s18_reference(handle, upload, custom);
+    if (argc == 2 && (std::string_view(argv[1]) == "--filter2d-cancellation-rounding" ||
+                      std::string_view(argv[1]) == "--filter2d-s18-reference")) {
+      filter_cancellation_and_rounding_cases(handle, upload, custom);
       return 0;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--filter2d-three-tap-reference") {
@@ -779,7 +796,7 @@ int main(int argc, char** argv) {
     filter_half_weight_reference(handle, upload, custom);
     filter_u16_saturation(handle, upload, custom);
     filter_three_tap_reference(handle, upload, custom);
-    filter_s18_reference(handle, upload, custom);
+    filter_cancellation_and_rounding_cases(handle, upload, custom);
     filter_random_reference(handle, upload, custom);
     filter_opencv_coefficients(handle, upload, custom);
     return 0;

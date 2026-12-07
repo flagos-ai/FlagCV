@@ -122,8 +122,19 @@ Add new C++ source files to `add_library(flagcv ...)` in
 [src/CMakeLists.txt](../src/CMakeLists.txt). Public headers and common kernels
 use the existing installation rules. Validate the public C++ path and the
 Python implementation against the reference. See the [Testing Guide](testing.md),
-[Benchmarking](benchmark.md) and [Contributing](../CONTRIBUTING.md), and update
-the [operator inventory](operators.md).
+[Benchmarking](benchmark.md) and [Contributing](../CONTRIBUTING.md).
+
+### Prepared operators
+
+Put reusable host coefficients and table metadata in a plan. Document the
+device allocation, upload ordering and lifetime for immutable
+`DeviceWorkspace` data and writable scratch in the public API. Exercise a
+representative `setDevice()` call alongside the explicit overload.
+
+Add Prepared Imgproc cases to [workloads/imgproc.json](../workloads/imgproc.json).
+CMake generates the C++ fixtures from this manifest and installs the same
+data for Python. Run the [installed benchmark](benchmark.md#prepared-imgproc)
+to verify the runtime and both adapters against OpenCV CPU.
 
 ### Python evaluation
 
@@ -137,7 +148,7 @@ the [operator inventory](operators.md).
 3. For an equivalent native comparator that uses the same stream and a
    preallocated output, follow the [baseline recipe](../baseline/add.py) and
    its [correctness preflight](../baseline/__recipe.py). Keep
-   [operator metadata](../conf/operators.yaml), [pytest markers](../pytest.ini)
+   [Optest registration](../conf/operators.yaml), [pytest markers](../pytest.ini)
    and recipe names aligned. See [baseline collection](benchmark.md#nvidia-baseline-collection-with-optest).
 
 The operator's `@pytest.mark.OP` selects its workload and CPU reference.
@@ -156,3 +167,33 @@ python -m pytest benchmark -m add --profile-only --builtin --case-id "$CASE_ID" 
 Use `--dummy-candidate add --dummy-report PATH` to check invocation coverage.
 Profiling enters the `pytest_flaggems_profile_scope(backend, case_id)` plugin
 hook after warmup.
+
+## 5. Maintain the operator index
+
+Add one row to the appropriate category in the [operator index](operators.md)
+for each new public operator family. Keep the row to supported input depths
+and capabilities. Put signatures, parameter constraints and lifetime rules in
+the public headers and [C++ API guide](cpp-operators.md).
+
+| Information | Source |
+| --- | --- |
+| Public capability summary | [Operator index](operators.md) |
+| API signatures, parameters and lifetime | [Public headers](../include/flagcv/) and [C++ API guide](cpp-operators.md) |
+| Internal kernels and variants | [Kernel registry](../kernels/registry.json) |
+| Correctness and performance workloads | [Core workloads](../workloads/) and the current [Prepared Imgproc manifest](../workloads/imgproc.json) |
+| Numerical accuracy | [Tolerance policy](../helpers/tolerance.json) and [Testing Guide](testing.md#numerical-accuracy) |
+| Per-device coverage and performance results | CI artifacts, Optest results and pull request reports |
+
+[conf/operators.yaml](../conf/operators.yaml) registers the public operators
+wired into Optest. Entries with `suite: installed_imgproc` require the
+[relocated package](benchmark.md#optest-evaluation-of-installed-imgproc).
+Optest selects from `ops` by stage. NVIDIA baseline collection also requires
+a usable recipe.
+
+As the index grows to roughly 30–50 operators, use `conf/operators.yaml` as the
+source for public names, categories, depths, capabilities and maturity, after
+Optest can separately select operators wired into evaluation. Generate the
+Markdown index from those operator entries with a small script and add its
+`--check` mode to CI. A public operator may dispatch several internal kernels.
+At roughly 100 operators, consider splitting the generated index by family
+if a single page becomes hard to navigate.

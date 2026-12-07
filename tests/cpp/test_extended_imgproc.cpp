@@ -97,6 +97,16 @@ void range_case(flagcv::Handle& handle, const Stream& stream, int w, int h, int 
   cuda_check(cudaMemcpyAsync(actual.data,output_gpu.ptr,actual.total(),cudaMemcpyDeviceToHost,stream.value));
   stream.wait();
   require(flagcv_test::pixels_match(actual, ref), "inRange differs from CPU");
+  if (!performance && w == 224 && depth == CV_8U) {
+    cv::Mat convenience(h, w, CV_8UC1);
+    cv::Mat initial(h, w, CV_8UC1, cv::Scalar(19));
+    upload(initial, output_gpu, stream);
+    flagcv::inRange(src, low, upper, dst, stream.value);
+    cuda_check(cudaMemcpyAsync(convenience.data, output_gpu.ptr, convenience.total(),
+                               cudaMemcpyDeviceToHost, stream.value));
+    stream.wait();
+    require(flagcv_test::bytes_equal(actual, convenience), "inRange convenience output differs");
+  }
   reject([&] { flagcv::inRange(handle,src,low,upper,src,stream.value); });
   time_case("inRange", "inRange-"+std::to_string(w)+"x"+std::to_string(h)+"-"+std::to_string(depth), call, stream, performance);
 }
@@ -179,6 +189,16 @@ void blob_case(flagcv::Handle& handle, const Stream& stream, int w, int h, bool 
   call();
   cuda_check(cudaMemcpyAsync(output.data,target.ptr,output.total()*output.elemSize(),cudaMemcpyDeviceToHost,stream.value));
   stream.wait();
+  if (!performance && w == 37 && depth == CV_8U && letterbox) {
+    cv::Mat convenience(output.size(), output.type(), cv::Scalar(19));
+    upload(convenience, target, stream);
+    flagcv::blobFromImagesWithParams(src, dst, params, stream.value);
+    cuda_check(cudaMemcpyAsync(convenience.data, target.ptr,
+                               convenience.total() * convenience.elemSize(),
+                               cudaMemcpyDeviceToHost, stream.value));
+    stream.wait();
+    require(flagcv_test::bytes_equal(output, convenience), "blob convenience output differs");
+  }
   int dw=params.width, dh=params.height;
   if (letterbox) {
     const float scale=std::min(float(dw)/w,float(dh)/h);
@@ -297,8 +317,15 @@ void contours_case(flagcv::Handle& handle, const Stream& stream, int w, int h, b
                              {hierarchy.ptr,4,capacity,Depth::k32S,1}, {counts.ptr,4,1,Depth::k32S,1}};
   const auto mode=tree ? flagcv::ContourMode::kTree : flagcv::ContourMode::kExternal;
   const auto call=[&] { flagcv::findContours(handle,src,dst,{workspace.ptr,bytes},mode,stream.value); };
+  const bool compare_convenience = w == 32 && tree && !empty;
+  std::vector<std::vector<cv::Point>> explicit_contours;
+  std::vector<cv::Vec4i> explicit_links;
   for (int repeat = 0; repeat < 2; ++repeat) {
-    call();
+    const bool convenience = repeat == 1 && compare_convenience;
+    if (convenience)
+      flagcv::findContours(src, dst, {workspace.ptr, bytes}, mode, stream.value);
+    else
+      call();
     int found[4]{};
     cuda_check(cudaMemcpyAsync(found,counts.ptr,sizeof(found),cudaMemcpyDeviceToHost,stream.value));
     stream.wait();
@@ -319,6 +346,13 @@ void contours_case(flagcv::Handle& handle, const Stream& stream, int w, int h, b
     std::vector<std::vector<cv::Point>> actual;
     for (int i=0; i<found[0]; ++i) actual.emplace_back(vertices.begin()+split[i],vertices.begin()+split[i+1]);
     require(contour_parents(actual,links)==contour_parents(expected,expected_h), "contour polygons or hierarchy differ");
+    if (repeat == 0 && compare_convenience) {
+      explicit_contours = actual;
+      explicit_links = links;
+    } else if (convenience) {
+      require(actual == explicit_contours && links == explicit_links,
+              "findContours convenience output differs");
+    }
   }
   reject([&] { flagcv::findContours(handle,src,dst,{workspace.ptr,bytes-1},mode,stream.value); });
   reject([&] { flagcv::findContours(handle,src,dst,{source.ptr,bytes},mode,stream.value); });
@@ -330,6 +364,7 @@ void contours_case(flagcv::Handle& handle, const Stream& stream, int w, int h, b
 int main(int argc, char** argv) {
   cv::setNumThreads(1);
   flagcv::Handle handle(FLAGCV_TEST_VENDOR,0);
+  flagcv::setDevice(handle.backend());
   const Stream stream;
   const std::string selection=argc > 1 ? argv[1] : "all";
   int failures=0;

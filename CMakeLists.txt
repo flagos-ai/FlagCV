@@ -33,7 +33,7 @@ function(flagcv_enable_warnings target)
   endif()
 endfunction()
 
-install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv")
+install(FILES LICENSE THIRD_PARTY_LICENSES.txt DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv")
 
 add_subdirectory(src)
 add_subdirectory(backends)

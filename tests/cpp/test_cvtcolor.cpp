@@ -119,6 +119,11 @@ void run_case(flagcv::Handle& handle, Tables& tables, const Stream& upload, cons
   dst.upload(stream.value);
   flagcv::cvtColor(handle, src.view(), dst.view(), entry.code, workspace, stream.value);
   auto received = dst.download(stream);
+  if (entry.code == cv::COLOR_BGR2Luv && entry.depth == CV_8U && !large_float) {
+    flagcv_test::check_convenience(dst, stream, received, [&] {
+      flagcv::cvtColor(src.view(), dst.view(), entry.code, workspace, stream.value);
+    });
+  }
   compare(entry, src.pixels(), received(dst.roi), expected, large_float);
   require(bytes_equal(src.host, src.download(stream)), "cvtColor changed the input");
   dst.pixels().copyTo(received(dst.roi));
@@ -235,6 +240,7 @@ int main(int argc, char** argv) {
 #else
     flagcv::Handle handle;
 #endif
+    flagcv::setDevice(handle.backend());
     const Stream native, default_stream(false);
     check_c4_swap_layouts(handle, native);
     if (argc == 2 && std::string_view(argv[1]) == "--c4-swap-layouts") {

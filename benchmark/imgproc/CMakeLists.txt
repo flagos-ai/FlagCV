@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 set(live_backend "${FLAGCV_BENCHMARK_IMGPROC_BACKEND}")
 if(NOT TARGET flagcv_${live_backend} OR NOT BUILD_SHARED_LIBS)
   message(FATAL_ERROR "Live Imgproc benchmarks require the selected backend and shared FlagCV")
@@ -14,13 +17,28 @@ else()
   message(FATAL_ERROR "Unsupported Imgproc live backend: ${live_backend}")
 endif()
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(imgproc_manifest "${PROJECT_SOURCE_DIR}/workloads/imgproc.json")
+set(imgproc_generator "${PROJECT_SOURCE_DIR}/workloads/generate_imgproc_cases.py")
+foreach(family IN ITEMS first geometry batch)
+  list(APPEND imgproc_fixtures "${CMAKE_CURRENT_BINARY_DIR}/${family}_cases.inc")
+endforeach()
+add_custom_command(OUTPUT ${imgproc_fixtures}
+  COMMAND Python3::Interpreter "${imgproc_generator}" "${imgproc_manifest}"
+          "${CMAKE_CURRENT_BINARY_DIR}"
+  DEPENDS "${imgproc_generator}" "${imgproc_manifest}"
+  VERBATIM)
+add_custom_target(flagcv_imgproc_workloads DEPENDS ${imgproc_fixtures})
+
 set(runners "${CMAKE_INSTALL_LIBEXECDIR}/flagcv")
 file(RELATIVE_PATH runtime_from_runner "${CMAKE_INSTALL_FULL_LIBEXECDIR}/flagcv"
      "${CMAKE_INSTALL_FULL_LIBDIR}")
 foreach(name IN ITEMS first geometry arithmetic_filters batch)
   add_executable(flagcv_imgproc_${name} ${name}.cpp)
   target_compile_features(flagcv_imgproc_${name} PRIVATE cxx_std_17)
-  target_include_directories(flagcv_imgproc_${name} PRIVATE "${PROJECT_SOURCE_DIR}/tests/cpp"
+  add_dependencies(flagcv_imgproc_${name} flagcv_imgproc_workloads)
+  target_include_directories(flagcv_imgproc_${name} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+                             "${PROJECT_SOURCE_DIR}/tests/cpp"
                              "${FLAGCV_VALIDATION_HEADERS}")
   target_link_libraries(flagcv_imgproc_${name} PRIVATE flagcv opencv_core opencv_imgproc
                         ${live_libraries})
@@ -55,9 +73,11 @@ if(NOT revision_length EQUAL 40 OR NOT revision MATCHES "^[0-9a-f]+$")
 endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/live-install.json"
   "{\"revision\":\"${revision}\",\"runners\":\"${runners}\",\"backend\":\"${live_backend}\",\"libdir\":\"${CMAKE_INSTALL_LIBDIR}\"}\n")
-install(FILES first.py geometry.py arithmetic_filters.py batch.py live_support.py u8_k13_reference.py cases.json
+install(FILES first.py geometry.py arithmetic_filters.py batch.py live_support.py u8_k13_reference.py
               "${CMAKE_CURRENT_BINARY_DIR}/live-install.json"
-              "${PROJECT_SOURCE_DIR}/tests/test_projective.py"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/benchmark/imgproc")
-install(FILES "${PROJECT_SOURCE_DIR}/tools/check_border_threshold.py"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/tools")
+install(FILES "${imgproc_manifest}" RENAME cases.json
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/benchmark/imgproc")
+install(FILES "${PROJECT_SOURCE_DIR}/helpers/projective.py"
+              "${PROJECT_SOURCE_DIR}/helpers/border_threshold.py"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/helpers")

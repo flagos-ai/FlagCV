@@ -1,15 +1,17 @@
 # FlagCV Architecture
 
 FlagCV exposes C++ APIs and uses caller-managed image buffers.
-Each call submits an operator to a caller-owned native stream. The runtime
-invokes compilation on a cache miss.
+Most calls enqueue work on a caller-owned native stream. A fixed threshold
+dry-run evaluates its host return value without enqueuing work. The
+`thresholdAutoHost` overload waits for the stream and reads the selected
+threshold back. The runtime invokes compilation on a cache miss.
 
 ## Layers
 
 ```text
 include/flagcv/        public C++ API
       |
-src/core/              operator-family entry points
+src/core/, src/imgproc/  operator-family entry points
       |
 src/lowering           operands + params -> LoweredOp (validation lives here)
       |

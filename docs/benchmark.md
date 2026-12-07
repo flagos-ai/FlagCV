@@ -10,11 +10,12 @@ before timing, and the output buffers are preallocated. The Core workloads are
 shared by Python benchmarks and Optest recipes. The [operator table](operators.md)
 describes the public C++ API.
 
-The Python Core report covers 118 timing cases across the nine operators in
-[the Optest registry](../conf/operators.yaml). The C++ Core CSV covers 112
+The Python Core report covers 118 timing cases across the nine Core and extended
+operators. The [Optest registry](../conf/operators.yaml) also lists the installed
+Imgproc suite. The C++ Core CSV covers 112
 explicit Handle cases across the original six operators and three additional
-`setDevice` timings. The public API lists 18 operators. The nine prepared
-Imgproc and border operators use the [installed Imgproc benchmark](#prepared-imgproc).
+`setDevice` timings. Prepared Imgproc and border operations use the
+[installed Imgproc benchmark](#prepared-imgproc).
 The acceptance report records case counts per operator for Python and C++ Core.
 
 For native OpenCV CUDA comparisons, build the [OpenCV CUDA bridge](#opencv-cuda-bridge) first.
@@ -78,8 +79,10 @@ latency in microseconds as a separate CSV.
 The installed runner executes Python and C++ for the same case IDs and checks
 both against OpenCV CPU. Its default selection contains 12 representative cases
 covering all nine prepared operators, including 8U Luv forward and Lab reverse
-to exercise both installed lookup tables. The [manifest](../benchmark/imgproc/cases.json)
-contains 807 cases, including batch resize. Repeat `--case` to select other cases.
+to exercise both installed lookup tables. Both adapters use the
+[workload manifest](../workloads/imgproc.json). CMake generates C++ fixture
+tables from it. Repeat `--case` to select other cases,
+including batch resize.
 
 Build the device profile with `FLAGCV_BUILD_BENCHMARKS=ON` and set
 `FLAGCV_BENCHMARK_IMGPROC_BACKEND` to the selected backend. For exported source
@@ -104,7 +107,25 @@ report names the timing protocols, retains the Python and C++ samples and
 reports speedups when the corresponding baseline passes correctness and
 matches the timing boundary. Run the default selection as part of
 `tools/check_merge.py` with `--prepared-imgproc`. The script links its report
-from `acceptance.json`.
+from `acceptance.json`. Use `--diagnostics` to record compiler requests and
+code-object metadata. Historical first-family fixtures can be replayed with
+`--case-manifest`.
+
+### Optest evaluation of installed Imgproc
+
+Set `FLAGCV_IMGPROC_PREFIX` to the relocated prefix and, on HIP, set
+`FLAGCV_IMGPROC_DEVICE_UUID` to the physical UUID of the visible device. Select
+the same device in Optest. The accuracy and benchmark pytest markers use the
+representative cases from the installed manifest:
+
+```bash
+python -m pytest tests -m cvtColor --builtin --ref cpu
+python -m pytest benchmark -m cvtColor --builtin --record json --output /tmp/color.json
+```
+
+Pick the installed operators explicitly in Optest or include the beta stage.
+These evaluations report same-device speedup when a native comparator is
+eligible. NVIDIA baseline collection still requires an operator recipe.
 
 ## Baselines
 
@@ -126,7 +147,7 @@ comparison leaves the formal speedup empty and records the reason.
 
 ### External baselines
 
-Load the [published Optest baseline](https://github.com/qcxl99/optest/blob/ec1eb1330661ca856032717e5afb77ef936655f7/data/op_flagcv_perf_baseline.json)
+For a reproducibility example, load this [archived Optest baseline](https://github.com/qcxl99/optest/blob/ec1eb1330661ca856032717e5afb77ef936655f7/data/op_flagcv_perf_baseline.json)
 with `--base-data`. Each match uses the full case configuration, dtype and timing
 protocol. The raw ratio is NVIDIA baseline latency divided by FlagCV latency.
 For eligible cases, divide that ratio by a measured resource factor, calculated
@@ -145,23 +166,10 @@ are reference values.
 
 ### Device kernel transfer estimates
 
-An Optest NCU record can expose `base_kernel_duration_us` separately from its
-Event latency. To compare it with a device trace, supply `--target-profile` with
-the case configuration, runtime device UUID and production kernel dispatch.
-The `kernel_trace` object provides the profiler source, `duration_us` and the
-`single-kernel-after-256mib-eviction-copy/1` protocol. The reference uses an
-NCU cache flush, while the target uses a separate eviction copy before its
-timed kernel. Both conditions and the device identities are recorded.
-
-For a DRAM-dominant reference whose working set exceeds the largest documented
-cache on each GPU,
-`equivalent_kernel_us` divides the NCU duration by the target-to-reference
-streaming-copy bandwidth ratio. `normalized_kernel_speedup` divides this estimate
-by the measured target kernel duration. The baseline file can supply measured
-rates, largest cache sizes in bytes and evidence links in
-`_kernel_dram_calibration` using the
-`uint4-copy-512mib-16384x256-median/1` protocol. These fields are diagnostic.
-Native comparisons and Optest Event speedups retain their timing protocols.
+With `--target-profile`, eligible DRAM-bound cases can report a diagnostic
+kernel-duration estimate using measured bandwidth on both devices. See the
+[trace and calibration requirements](../helpers/kernel_diagnostics.py). Formal
+native and external speedups follow their corresponding Event timing protocols.
 
 ### OpenCV CUDA bridge
 

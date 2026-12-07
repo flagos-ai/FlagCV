@@ -112,6 +112,11 @@ void run_case(flagcv::Handle& handle, const Stream& native, const Stream& second
   native.wait();  // Both streams may use the same immutable uploaded coefficients.
   flagcv::resize(handle, src.view(), one.view(), plan, tables.view(), native.value);
   flagcv::resize(handle, src.view(), two.view(), plan, tables.view(), second.value);
+  if (type == CV_8UC1 && in.width == 6 && options.interpolation == Interpolation::kLinear) {
+    flagcv_test::check_convenience(one, native, one.download(native), [&] {
+      flagcv::resize(src.view(), one.view(), plan, tables.view(), native.value);
+    });
+  }
   const bool copy = in.width == out.width && in.height == out.height;
   compare_roi(one, one.download(native), oracle, options.interpolation, copy, true);
   compare_roi(two, two.download(second), oracle, options.interpolation, copy, true);
@@ -163,6 +168,13 @@ void run_batch(flagcv::Handle& handle, const Stream& stream, Size in, ResizeOpti
                       source.host.step * source_rows, dest.host.step * destination_rows,
                       plan, tables.view(), stream.value);
   auto got = dest.download(stream);
+  if (in.width == 19 && channels == 1 && options.interpolation == Interpolation::kLinear) {
+    flagcv_test::check_convenience(dest, stream, got, [&] {
+      flagcv::resizeBatch(subview(source, src_roi), subview(dest, dst_roi), count,
+                          source.host.step * source_rows, dest.host.step * destination_rows,
+                          plan, tables.view(), stream.value);
+    });
+  }
   for (int n = 0; n < count; ++n) {
     cv::Mat expected;
     if (direct_cpu) {
@@ -353,6 +365,7 @@ int main(int argc, char** argv) {
 #else
     flagcv::Handle handle;
 #endif
+    flagcv::setDevice(handle.backend());
     const Stream native, default_stream(false);
     check_independent_cpu(handle, native);
     if (argc == 2 && std::string_view(argv[1]) == "--area-polyphase") {
