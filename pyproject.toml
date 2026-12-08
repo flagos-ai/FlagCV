@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "flagcv"
 version = "0.2.0"
-description = "FlagCV source-checkout evaluation metadata for Optest"
+description = "FlagCV source-checkout evaluation metadata"
 requires-python = ">=3.10"
 
 [project.optional-dependencies]
-test = ["opencv-python-headless>=4.8,<4.12", "pytest", "PyYAML"]
+test = ["pytest", "PyYAML"]
 
 [tool.setuptools]
 packages = ["flagcv", "flagcv._runtime"]

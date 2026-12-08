@@ -65,6 +65,21 @@ install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/FlagCVConfigVersion.cmake"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/FlagCV")
 
+option(FLAGCV_BUILD_OPENCV_TESTS "Build OpenCV-backed NVIDIA acceptance tests"
+       OFF)
+if("nvidia" IN_LIST FLAGCV_BACKENDS
+   AND (FLAGCV_BUILD_OPENCV_TESTS
+        OR FLAGCV_BUILD_BENCHMARKS))
+  include(cmake/FlagCVOpenCV.cmake)
+elseif(FLAGCV_TEST_AMD OR FLAGCV_TEST_HYGON)
+  # The CPU correctness bridge is also used by Python on non-NVIDIA GPUs.
+  add_subdirectory(reference)
+endif()
+
+if(FLAGCV_BUILD_TESTS OR FLAGCV_BUILD_BENCHMARKS)
+  include(cmake/FlagCVTestTolerance.cmake)
+endif()
+
 if(FLAGCV_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
