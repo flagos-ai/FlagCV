@@ -223,6 +223,7 @@ const FlagcvBackendV2* table() {
       unload<Api>,
       launch<Api>,
       last_error<Api>,
+      nullptr, nullptr, nullptr,
   };
   return &value;
 }

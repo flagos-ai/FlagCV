@@ -14,7 +14,7 @@ namespace flagcv {
 
 /*
  * Result of lowering one operator call: validated operands plus the kernel's
- * integer arguments.
+ * scalar arguments.
  *
  * Lowering checks public semantics only. Block sizes, shared memory and grid
  * extents are platform properties decided by the platform compiler, so adding
@@ -27,10 +27,10 @@ namespace flagcv {
  */
 struct LoweredOp {
   /*
-   * One integer kernel argument. A compile-time param becomes a Triton
-   * constexpr: its value enters the kernel cache key and each new value
-   * compiles a new kernel. A runtime param is passed at launch: only its type
-   * enters the key, so new values (image sizes, strides) reuse the kernel.
+   * One integer or floating-point kernel argument. A compile-time param becomes
+   * a Triton constexpr: its value enters the kernel cache key and each new
+   * value compiles a new kernel. A runtime param is passed at launch: only its
+   * type enters the key, so new values (image sizes, strides) reuse the kernel.
    * Keep compile-time params to small closed sets such as modes and channel
    * counts.
    */
@@ -46,6 +46,9 @@ struct LoweredOp {
      * groups). Not for other extents, where it only doubles the variants.
      */
     bool divisibility_hint = false;
+    enum class ScalarType { kInteger, kFloat32, kFloat64 };
+    ScalarType scalar_type = ScalarType::kInteger;
+    double real_value = 0;
   };
 
   /* Registry key naming the kernel to resolve. */
@@ -55,7 +58,7 @@ struct LoweredOp {
   std::vector<ImageSpec> images;
 
   /*
-   * Integer kernel arguments, in kernel argument order after the image
+   * Scalar kernel arguments, in kernel argument order after the image
    * pointers. Row strides here are in elements, not bytes.
    */
   std::vector<Param> params;
@@ -64,6 +67,20 @@ struct LoweredOp {
 
   void add_param(const char* name, std::int64_t value) {
     params.push_back(Param{name, value, false, false});
+  }
+
+  void add_scalar(const char* name, double value) {
+    Param param{name};
+    param.scalar_type = Param::ScalarType::kFloat64;
+    param.real_value = value;
+    params.push_back(param);
+  }
+
+  void add_scalar(const char* name, float value) {
+    Param param{name};
+    param.scalar_type = Param::ScalarType::kFloat32;
+    param.real_value = value;
+    params.push_back(param);
   }
 
   /* A runtime param that also specialises on % 16; see divisibility_hint. */
@@ -83,6 +100,42 @@ struct LoweredOp {
  * There is no central dispatch: an entry point knows its own family and calls
  * its lowering directly.
  */
+
+LoweredOp lower_in_range(const GpuMat& src, const GpuMat& dst, Scalar lower,
+                         Scalar upper);
+LoweredOp lower_copy_make_border(const GpuMat& src, const GpuMat& dst, int top,
+                                 int bottom, int left, int right, Border border,
+                                 Scalar value);
+
+LoweredOp lower_gaussian_blur(const GpuMat& src, const GpuMat& dst, int ksize,
+                              double sigma, Border border);
+
+LoweredOp lower_warp(const GpuMat& src, const GpuMat& dst,
+                     const std::array<double, 9>& matrix, Border border,
+                     bool perspective);
+LoweredOp lower_remap(const GpuMat& src, const GpuMat& dst, const GpuMat& map_x,
+                      const GpuMat& map_y, Border border);
+
+struct Contours;
+struct Workspace;
+enum class ContourMode;
+std::vector<LoweredOp> lower_contours(const GpuMat& src, const Contours& dst,
+                                      Workspace workspace, ContourMode mode);
+
+struct Image2BlobParams;
+LoweredOp lower_blob(const GpuMat& src, const GpuMat& dst,
+                     const Image2BlobParams& params);
+
+enum class ColorConversion;
+LoweredOp lower_cvt_color(const GpuMat& src, const GpuMat& dst,
+                          ColorConversion code);
+
+enum class ThresholdMode;
+LoweredOp lower_threshold(const GpuMat& src, const GpuMat& dst, double thresh,
+                          double maxval, ThresholdMode mode);
+
+LoweredOp lower_resize(const GpuMat& src, const GpuMat& dst,
+                       Interpolation mode);
 
 enum class PointwiseMode { kAdd, kSubtract, kMultiply, kAnd, kNot };
 LoweredOp lower_pointwise(const GpuMat& src1, const GpuMat& src2,

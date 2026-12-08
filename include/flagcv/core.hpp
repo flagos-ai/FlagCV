@@ -27,6 +27,15 @@
  */
 namespace flagcv {
 
+void inRange(Handle& handle, const GpuMat& src, Scalar lower, Scalar upper,
+             const GpuMat& dst, Stream stream = nullptr);
+
+/* Preallocated tightly packed output, same depth and channels as input.
+ * Constant and reflect101 borders, disjoint source and destination. */
+void copyMakeBorder(Handle& handle, const GpuMat& src, const GpuMat& dst,
+                    int top, int bottom, int left, int right, Border border,
+                    Scalar value = {}, Stream stream = nullptr);
+
 /*
  * These array-array overloads accept matching extents, depths and 1-4
  * channels. Pitches may differ. Arithmetic supports 8U, 16U, 16F and 32F.

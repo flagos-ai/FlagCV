@@ -3,10 +3,13 @@
 #ifndef FLAGCV_TYPES_HPP_
 #define FLAGCV_TYPES_HPP_
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
 namespace flagcv {
+
+using Scalar = std::array<double, 4>;
 
 /* Per-channel storage type. Mirrors OpenCV's CV_8U / CV_16S / ... depths. */
 enum class Depth {
