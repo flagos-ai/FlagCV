@@ -30,6 +30,8 @@ def validated_scratch_args(metadata, ptx, signature):
             expected.append(("u64", True))
         elif kind in ("i32", "i64"):
             expected.append(("u" + kind[1:], False))
+        elif kind in ("fp32", "fp64"):
+            expected.append(("f" + kind[2:], False))
         elif kind != "constexpr":
             raise RuntimeError(f"unsupported CUDA kernel launch argument type: {kind}")
     expected.extend([("u64", True), ("u64", True)])
@@ -37,8 +39,10 @@ def validated_scratch_args(metadata, ptx, signature):
     actual = []
     for index, param in enumerate(params):
         match = re.fullmatch(
-            r"\s*\.param\s+\.(u32|u64)(\s+\.ptr\s+\.global\s+\.align\s+\d+)?\s+"
-            + re.escape(f"{metadata.name}_param_{index}") + r"\s*", param
+            r"\s*\.param\s+\.(u32|u64|f32|f64)(\s+\.ptr\s+\.global\s+\.align\s+\d+)?\s+"
+            + re.escape(f"{metadata.name}_param_{index}")
+            + r"\s*",
+            param,
         )
         if match:
             actual.append((match[1], bool(match[2])))
@@ -54,16 +58,33 @@ def validated_hip_scratch_args(metadata, llir, signature):
     profile = getattr(metadata, "profile_scratch_size", None)
     global_size = getattr(metadata, "global_scratch_size", None)
     explicit_global = hasattr(metadata, "global_scratch_size")
-    if (type(profile) is not int or profile != 0
-            or (explicit_global and (type(global_size) is not int or global_size != 0))):
-        raise RuntimeError("HIP kernel needs scratch storage or has invalid scratch metadata")
-    entry = re.search(r"^define.*?amdgpu_kernel void @" + re.escape(metadata.name)
-                      + r"\((.*)\)[^{\n]*\{", llir or "", re.MULTILINE)
+    if (
+        type(profile) is not int
+        or profile != 0
+        or (explicit_global and (type(global_size) is not int or global_size != 0))
+    ):
+        raise RuntimeError(
+            "HIP kernel needs scratch storage or has invalid scratch metadata"
+        )
+    entry = re.search(
+        r"^define.*?amdgpu_kernel void @"
+        + re.escape(metadata.name)
+        + r"\((.*)\)[^{\n]*\{",
+        llir or "",
+        re.MULTILINE,
+    )
     if not entry:
         raise RuntimeError("missing compiled HIP kernel entry ABI")
     params = [arg.strip() for arg in entry[1].split(",")]
-    expected = ["ptr addrspace(1)" if kind.startswith("*") else kind
-                for kind in signature.values() if kind != "constexpr"]
+    expected = [
+        (
+            "ptr addrspace(1)"
+            if kind.startswith("*")
+            else "double" if kind == "fp64" else "float" if kind == "fp32" else kind
+        )
+        for kind in signature.values()
+        if kind != "constexpr"
+    ]
     expected.extend(["ptr addrspace(1)", "ptr addrspace(1)"])
     if (len(params) != len(expected) or any(not arg.startswith(kind + " ")
             for arg, kind in zip(params, expected))
