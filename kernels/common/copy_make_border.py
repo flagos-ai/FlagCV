@@ -3,7 +3,12 @@
 
 """Constant and reflect101 image border extension kernels."""
 
-from kernels.common._launch_policy import python_configuration
+from kernels.common._launch_policy import (
+    DEPTHS,
+    constexpr_params,
+    default_configuration,
+    python_configuration,
+)
 
 import triton
 import triton.language as tl
@@ -258,3 +263,35 @@ def copy_make_border_kernel(
             UNIFORM,
             True,
         )
+
+
+def launch_plan(request, facts):
+    p = constexpr_params(request)
+    dtype = DEPTHS[request["images"][0]["depth"]]
+    config = default_configuration(request["plan"], dtype, request["target"])
+    block = config.get("block", 256)
+    warps = min(config.get("num_warps", 4), facts["max_warps"])
+    hints = {v["name"]: v.get("div16", False) for v in request["params"]}
+    flat = (
+        config.get("variant") == "flat_border"
+        and not p["REFLECT"]
+        and p["UNIFORM"]
+        and all(hints.get(n) for n in ("W", "OW", "left"))
+    )
+    if flat:
+        vector = config["v"]
+        return (
+            dict(BLOCK=block, FLAT=True, VECTOR=vector),
+            warps,
+            [{"product": ["OH", "OW", "C"], "block": block * vector}, 1, 1],
+        )
+    block, warps = 1024, min(4, facts["max_warps"])
+    return (
+        {"BLOCK": block, "FLAT": False, "VECTOR": 1},
+        warps,
+        [
+            {"product": ["OW", "C"], "block": block},
+            {"product": ["OH"], "block": 1},
+            1,
+        ],
+    )

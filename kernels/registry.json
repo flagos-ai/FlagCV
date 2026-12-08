@@ -5,61 +5,91 @@
       "name": "flip",
       "source": "common/flip.py",
       "function": "flip_kernel",
-      "plan": "flip"
+      "plan": "flip",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "add",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "subtract",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "multiply",
       "source": "common/pointwise.py",
       "function": "multiply_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "bitwise_and",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "bitwise_not",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "add_masked",
       "source": "common/pointwise.py",
       "function": "masked_pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "subtract_masked",
       "source": "common/pointwise.py",
       "function": "masked_pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "bitwise_and_masked",
       "source": "common/pointwise.py",
       "function": "masked_pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "bitwise_not_masked",
       "source": "common/pointwise.py",
       "function": "masked_pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "resize",
@@ -67,7 +97,8 @@
       "dependencies": [
         "common/_image_sampling.py",
         "common/_kernel_launch_cache.py",
-        "common/_h100_launch_configs.py"
+        "common/_h100_launch_configs.py",
+        "common/_launch_policy.py"
       ],
       "function": "resize_half_kernel",
       "plan": "resize"
@@ -77,7 +108,8 @@
       "source": "common/threshold.py",
       "function": "threshold_kernel",
       "dependencies": [
-        "common/_kernel_launch_cache.py"
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
       ],
       "plan": "threshold"
     },
@@ -87,7 +119,8 @@
       "function": "cvt_color_kernel",
       "dependencies": [
         "common/_image_sampling.py",
-        "common/_kernel_launch_cache.py"
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
       ],
       "plan": "cvt_color"
     },
@@ -106,7 +139,8 @@
       "function": "copy_make_border_kernel",
       "dependencies": [
         "common/_kernel_launch_cache.py",
-        "common/_image_sampling.py"
+        "common/_image_sampling.py",
+        "common/_launch_policy.py"
       ],
       "plan": "copy_make_border"
     },
@@ -116,7 +150,8 @@
       "function": "gaussian_blur_kernel",
       "dependencies": [
         "common/_image_sampling.py",
-        "common/_kernel_launch_cache.py"
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
       ],
       "plan": "gaussian_blur"
     },
@@ -126,7 +161,8 @@
       "function": "cpp_kernel",
       "dependencies": [
         "common/_image_sampling.py",
-        "common/_kernel_launch_cache.py"
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
       ],
       "plan": "warp_affine"
     },
@@ -136,7 +172,8 @@
       "function": "cpp_kernel",
       "dependencies": [
         "common/_image_sampling.py",
-        "common/_kernel_launch_cache.py"
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
       ],
       "plan": "warp_perspective"
     },
@@ -146,7 +183,8 @@
       "function": "cpp_kernel",
       "dependencies": [
         "common/_image_sampling.py",
-        "common/_kernel_launch_cache.py"
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
       ],
       "plan": "remap"
     },

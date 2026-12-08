@@ -11,6 +11,18 @@ from functools import lru_cache
 from ._h100_launch_configs import CONFIGS, key
 
 
+DEPTHS = {
+    "8U": "uint8",
+    "8S": "int8",
+    "16U": "uint16",
+    "16S": "int16",
+    "32S": "int32",
+    "16F": "float16",
+    "32F": "float32",
+    "64F": "float64",
+}
+
+
 def default_configuration(op, dtype, target):
     """Settings that do not depend on runtime extents or scalar values."""
     if target.startswith("cuda:90:") and dtype == "float32":
@@ -57,3 +69,20 @@ def python_configuration(case, source):
     if override is not None:
         return override
     return configuration(case, _target(source.device))
+
+
+def constexpr_params(request):
+    return {p["name"]: p["value"] for p in request["params"] if p["type"] == "constexpr"}
+
+
+def image_configuration(request, params, height, width, **options):
+    return configuration(
+        dict(
+            op=request["plan"],
+            shape=[height, width],
+            channels=params["C"],
+            dtype=DEPTHS[request["images"][0]["depth"]],
+            params=options,
+        ),
+        request["target"],
+    )

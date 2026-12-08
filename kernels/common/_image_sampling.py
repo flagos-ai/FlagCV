@@ -7,7 +7,12 @@ Operators provide their own coordinate mapping. Resize-specific and packed
 remap kernels live with those operators rather than in this shared module.
 """
 
-from kernels.common._launch_policy import python_configuration
+from kernels.common._launch_policy import (
+    DEPTHS,
+    constexpr_params,
+    image_configuration,
+    python_configuration,
+)
 
 import torch
 import triton
@@ -1363,3 +1368,81 @@ def resample_dispatch(
             COORDINATES,
             False,
         )
+
+
+def resampling_plan(request, facts, *, packed_rgb=False, perspective=False):
+    p = constexpr_params(request)
+    dtype = DEPTHS[request["images"][0]["depth"]]
+    config = image_configuration(
+        request, p, p["H"], p["W"], interpolation="linear",
+        border="reflect101" if p["BORDER"] == 2 else "constant",
+    )
+    block = config.get("block", 256)
+    warps = min(config.get("num_warps", 4), facts["max_warps"])
+    load = config.get("linear_rgb")
+    if load and p["C"] == 3 and p["H"] > 1 and p["W"] > 1:
+        if load == "words" and (
+            not request["images"][0].get("aligned16")
+            or p["H"] * p["W"] * 3 * {"uint8": 1, "uint16": 2, "float32": 4}[dtype] % 8
+        ):
+            load = "pairs"
+        variant = {
+            "scalar": 8,
+            "words": 9,
+            "pairs": 10,
+            "channels": 11,
+            "reflected_pairs": 12,
+            "clamped_pairs": 13,
+        }[load]
+        tw, th = config["tile_x"], config["tile_y"]
+        tuning = dict(
+            BLOCK=block,
+            VARIANT=variant,
+            TW=tw,
+            TH=th,
+            GROUP=config.get("group", 1),
+            CG=False,
+        )
+        if perspective:
+            tuning["FAST_DIV"] = False
+        return (
+            tuning,
+            warps,
+            [{"product": ["OW"], "block": tw}, {"product": ["OH"], "block": th}, 1],
+        )
+    variant = {
+        "weighted_rgb": 1,
+        "packed_rgb_neighbors": 2,
+        "fixed_rgb": 3,
+        "fixed_rgb_pair": 4,
+        "vector_rgb": 5,
+    }.get(config.get("variant"), 0)
+    if p["C"] != 3 or dtype not in ("uint8", "uint16", "int16", "float32"):
+        variant = 0
+    # Packed neighbor loads reinterpret the input as 32/64-bit words. A dense
+    # image may still start at a non-word-aligned offset in a caller's buffer.
+    if variant == 2 and not request["images"][0].get("aligned16"):
+        variant = 0
+    if packed_rgb and config.get("packed"):
+        variant = 6
+    elif not variant and config.get("rgb") and p["C"] == 3:
+        variant = 7
+    tw, th = config.get("tile_x", 32), config.get("tile_y", 4)
+    tuning = dict(
+        BLOCK=block,
+        VARIANT=variant,
+        TW=tw,
+        TH=th,
+        GROUP=config.get("group", 1),
+        CG=config.get("cg", False),
+    )
+    if perspective:
+        tuning["FAST_DIV"] = config.get("fast_div", False)
+    grid = (
+        [{"product": ["OW"], "block": tw}, {"product": ["OH"], "block": th}, 1]
+        if variant
+        else [{"product": ["OH", "OW", "C"], "block": block}, 1, 1]
+    )
+    if variant in (6, 7):
+        grid = [{"product": ["OH", "OW"], "block": block}, 1, 1]
+    return tuning, warps, grid

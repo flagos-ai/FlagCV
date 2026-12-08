@@ -939,3 +939,14 @@ def contour_finish_hierarchy(
     hierarchy_ptr, child_heads_ptr, counts_ptr, GRID: tl.constexpr, BLOCK: tl.constexpr
 ):
     _finish_hierarchy(hierarchy_ptr, child_heads_ptr, counts_ptr, BLOCK)
+
+
+def launch_plan(request, facts):
+    name = request["kernel"]
+    tuning = {}
+    if name == "contour_parents":
+        width = next(p["value"] for p in request["params"] if p["name"] == "W")
+        tuning["XBLOCK"] = 1 << (width - 1).bit_length()
+    elif name != "contour_init_count":
+        tuning["BLOCK"] = 1024 if name == "contour_scan_stage" else 256
+    return tuning, min(4, facts["max_warps"]), [{"product": ["GRID"], "block": 1}, 1, 1]

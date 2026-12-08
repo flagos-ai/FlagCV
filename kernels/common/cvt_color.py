@@ -3,7 +3,7 @@
 
 """BGR to RGB/gray/HSV kernels, including color-specific vector paths."""
 
-from kernels.common._launch_policy import python_configuration
+from kernels.common._launch_policy import DEPTHS, python_configuration
 
 import triton
 import triton.language as tl
@@ -171,3 +171,9 @@ def cvt_color(src, dst, case, *, block=None, num_warps=None):
 @triton.jit
 def cvt_color_kernel(src_ptr, dst_ptr, COUNT, MODE: tl.constexpr, BLOCK: tl.constexpr):
     _color_kernel(src_ptr, dst_ptr, COUNT, MODE, BLOCK)
+
+
+def launch_plan(request, facts):
+    dtype = DEPTHS[request["images"][0]["depth"]]
+    block = 256 if dtype == "float32" else 512
+    return {"BLOCK": block}, min(4, facts["max_warps"]), [{"product": ["COUNT"], "block": block}, 1, 1]

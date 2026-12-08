@@ -3,7 +3,12 @@
 
 """Reflect101 Gaussian filtering with fixed-point weights for unsigned images."""
 
-from kernels.common._launch_policy import python_configuration
+from kernels.common._launch_policy import (
+    DEPTHS,
+    constexpr_params,
+    image_configuration,
+    python_configuration,
+)
 
 from functools import lru_cache
 import math
@@ -354,3 +359,21 @@ def gaussian_blur_kernel(
         ):
             w0, w1 = w0.to(tl.float32), w1.to(tl.float32)
         _row_fused(src_ptr, dst_ptr, H, W, C, (w0, w1, w0), 3, BLOCK, ROWS)
+
+
+def launch_plan(request, facts):
+    p = constexpr_params(request)
+    dtype = DEPTHS[request["images"][0]["depth"]]
+    config = image_configuration(request, p, p["H"], p["W"], ksize=3)
+    block = config.get("block", 256)
+    warps = min(config.get("num_warps", 4), facts["max_warps"])
+    rows = 1 if dtype == "int16" else config.get("tile_y", 8)
+    return (
+        {"BLOCK": block, "ROWS": rows},
+        warps,
+        [
+            {"product": ["W", "C"], "block": block},
+            {"product": ["H"], "block": rows},
+            1,
+        ],
+    )

@@ -3,7 +3,12 @@
 
 """Fixed binary/trunc threshold kernels and packed uint8 specialization."""
 
-from kernels.common._launch_policy import python_configuration
+from kernels.common._launch_policy import (
+    DEPTHS,
+    constexpr_params,
+    default_configuration,
+    python_configuration,
+)
 
 import triton
 import triton.language as tl
@@ -129,3 +134,12 @@ def threshold_kernel(
             )
             maxval = maxval.to(tl.int32)
         _threshold_kernel(src_ptr, dst_ptr, N, thresh, maxval, TRUNC, BLOCK)
+
+
+def launch_plan(request, facts):
+    p = constexpr_params(request)
+    dtype = DEPTHS[request["images"][0]["depth"]]
+    config = default_configuration(request["plan"], dtype, request["target"])
+    warps = min(config.get("num_warps", 4), facts["max_warps"])
+    block = 256 if p["PACKED"] else config.get("block", 1024)
+    return {"BLOCK": block}, warps, [{"product": ["N"], "block": block}, 1, 1]

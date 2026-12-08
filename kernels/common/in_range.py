@@ -127,3 +127,12 @@ def in_range_kernel(
             value <= high[c].to(compare_type)
         )
     tl.store(dst_ptr + i, tl.where(inside, 255, 0), mask)
+
+
+def launch_plan(request, facts):
+    block = 128 if request["images"][0]["depth"] == "64F" else 256
+    return (
+        {"BLOCK": block},
+        min(4, facts["max_warps"]),
+        [{"product": ["N"], "block": block}, 1, 1],
+    )

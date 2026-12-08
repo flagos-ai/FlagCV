@@ -91,12 +91,13 @@ Add an entry to the `kernels` array of the [kernel registry](../kernels/registry
 Match `name` to `op.kernel`. The source path is relative to the registry.
 List imported shared sources under `dependencies` so the compiler identity
 and installation include them. Reuse an existing plan when the signature
-matches. Register new plans in [providers.py](../compiler/flagcv_codegen/providers.py).
+matches. Define `launch_plan(request, facts)` in the kernel source that owns
+the plan. The compiler resolves the plan name through the common registry.
 
 ```python
-def plan_my_op(request, facts):
+def launch_plan(request, facts):
     # Choose block dimensions and warps within the provider limits.
-    block_x = _power_of_two_at_most(max(facts["tile"] // 4, 64))
+    block_x = 256
     tuning = {"BLOCK_X": block_x, "BLOCK_Y": 1}
     grid = [
         {"product": ["width", "CHANNELS"], "block": block_x},
@@ -104,9 +105,6 @@ def plan_my_op(request, facts):
         1,
     ]
     return tuning, min(4, facts["max_warps"]), grid
-
-
-PLANS["my_op"] = plan_my_op
 ```
 
 Use the trailing constexpr names as tuning keys. Grid expressions refer to

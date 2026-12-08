@@ -6,12 +6,15 @@
 from kernels.common._launch_policy import python_configuration
 
 from functools import lru_cache
-from kernels.common._image_sampling import resample_dispatch
+from kernels.common._image_sampling import (
+    launch_resampling,
+    resample_dispatch,
+    resampling_plan,
+    round_even,
+)
 import triton
 import triton.language as tl
 from triton.language.target_info import is_cuda
-from kernels.common._image_sampling import round_even
-from kernels.common._image_sampling import launch_resampling
 
 
 @lru_cache(maxsize=64)
@@ -248,3 +251,7 @@ def cpp_kernel(
         GROUP,
         CG,
     )
+
+
+def launch_plan(request, facts):
+    return resampling_plan(request, facts, perspective=True)

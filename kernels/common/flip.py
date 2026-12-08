@@ -3,6 +3,8 @@
 
 """Mirror an image around its horizontal axis, vertical axis, or both."""
 
+from kernels.common._row_tiling import limit_grid_rows, row_tiles, use_cuda_tiles
+
 import triton
 import triton.language as tl
 
@@ -69,3 +71,19 @@ def flip_kernel(
         opposite = tl.load(src_ptr + dst_offsets, mask=in_bounds)
         tl.store(dst_ptr + src_offsets, opposite, mask=in_bounds)
     tl.store(dst_ptr + dst_offsets, values, mask=in_bounds)
+
+
+def launch_plan(request, facts):
+    tuning, warps, grid = row_tiles(request, facts)
+    if not use_cuda_tiles(request, facts):
+        return tuning, warps, grid
+    if request["kernel"] == "flip":
+        channels = next(p["value"] for p in request["params"] if p["name"] == "CHANNELS")
+        if channels > 1:
+            block_x, block_y = (512, 1) if channels == 3 else (256, 4)
+            if channels == 3:
+                warps = 2
+            tuning.update(BLOCK_X=block_x, BLOCK_Y=block_y)
+            grid[0]["block"], grid[1]["block"] = block_x, block_y
+    limit_grid_rows(tuning, grid)
+    return tuning, warps, grid

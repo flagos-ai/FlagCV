@@ -157,3 +157,11 @@ def cpp_kernel(
         (v0, v1, v2),
         BLOCK,
     )
+
+
+def launch_plan(request, facts):
+    params = {
+        p["name"]: p["value"] for p in request["params"] if p["type"] == "constexpr"
+    }
+    count = params["N"] * 3 * params["OH"] * params["OW"]
+    return {"BLOCK": 256}, min(4, facts["max_warps"]), [(count + 255) // 256, 1, 1]

@@ -3,7 +3,12 @@
 
 """Resize kernels: integer-axis linear sampling, nearest, area and row tiling."""
 
-from kernels.common._launch_policy import python_configuration
+from kernels.common._launch_policy import (
+    DEPTHS,
+    constexpr_params,
+    image_configuration,
+    python_configuration,
+)
 
 import torch
 import triton
@@ -411,3 +416,46 @@ def resize(
         )
     remember(case, key, inputs, [(compiled, grid, args)])
     return dst
+
+
+def launch_plan(request, facts):
+    p = constexpr_params(request)
+    dtype = DEPTHS[request["images"][0]["depth"]]
+    config = image_configuration(
+        request, p, 2 * p["OH"], 2 * p["OW"],
+        dsize=[p["OW"], p["OH"]], interpolation="nearest" if p["MODE"] else "linear",
+    )
+    block = config.get("block", 256)
+    warps = min(config.get("num_warps", 4), facts["max_warps"])
+    variant = 0
+    if (
+        config.get("variant") == "half_rgb_pairs"
+        and dtype == "float32"
+        and p["C"] == 3
+        and p["MODE"] == 0
+    ):
+        variant = 4 if config.get("coalesced") else (3 if p["OW"] % 2 == 0 else 0)
+    elif config.get("variant") == "row_resize":
+        variant = 1
+    elif config.get("rgb") and p["C"] == 3:
+        variant = 2
+    rows = config.get("tile_y", 1)
+    tuning = dict(
+        BLOCK=block, VARIANT=variant, ROWS=rows, CG=config.get("cg", False)
+    )
+    if variant == 1:
+        grid = [
+            {"product": ["OW"], "block": block},
+            {"product": ["OH"], "block": rows},
+            1,
+        ]
+    else:
+        grid = [
+            {
+                "product": ["OW", "OH"] + (["C"] if variant == 0 else []),
+                "block": block * (2 if variant == 3 else 1),
+            },
+            1,
+            1,
+        ]
+    return tuning, warps, grid

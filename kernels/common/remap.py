@@ -3,18 +3,19 @@
 
 """Dense remap coordinates and aligned packed-RGB specialization."""
 
-from kernels.common._launch_policy import python_configuration
+from kernels.common._launch_policy import constexpr_params, python_configuration
 
-from kernels.common._image_sampling import resample_dispatch
-import triton
-import triton.language as tl
-from kernels.common._image_sampling import round_even
-import torch
-from kernels.common._kernel_launch_cache import lookup, remember
 from kernels.common._image_sampling import (
     launch_resampling,
+    resample_dispatch,
+    resampling_plan,
+    round_even,
     validate_cuda_conversion,
 )
+import triton
+import triton.language as tl
+import torch
+from kernels.common._kernel_launch_cache import lookup, remember
 
 
 @triton.jit
@@ -276,3 +277,15 @@ def cpp_kernel(
             GROUP,
             CG,
         )
+
+
+def launch_plan(request, facts):
+    p = constexpr_params(request)
+    packed_rgb = (
+        p["C"] == 3
+        and request["images"][0]["depth"] == "8U"
+        and all(image.get("aligned16") for image in request["images"][:2])
+        and (p["H"] * p["W"] * 3) % 4 == 0
+        and (p["OH"] * p["OW"] * 3) % 4 == 0
+    )
+    return resampling_plan(request, facts, packed_rgb=packed_rgb)
