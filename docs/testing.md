@@ -92,6 +92,9 @@ On NVIDIA, `FLAGCV_TEST_NVIDIA` enables backend validation.
 `FLAGCV_BUILD_OPENCV_TESTS` builds the shared operator workloads and OpenCV CPU reference. Enable
 `FLAGCV_BUILD_BENCHMARKS` for the OpenCV performance baseline and its dedicated tests.
 
+Pytest prints correctness results to the terminal. Add `--output results.json`
+to also save the per-test results.
+
 To test a single operator, replace `tests/python/test_*.py` with its module, such as
 `tests/python/test_add.py`. See [Operator Development](operator-development.md#python-evaluation)
 for implementation overrides, independent references and profiling.

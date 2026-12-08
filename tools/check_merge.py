@@ -252,8 +252,6 @@ def validate(args):
                 "cuda:0",
                 "--benchmark-profile",
                 args.python_benchmark_profile,
-                "--record",
-                "json",
                 "--output",
                 python,
                 extra_env=benchmark_env,

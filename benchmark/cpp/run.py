@@ -12,12 +12,13 @@ import sqlite3
 import statistics
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from workloads.image_cases import PROFILES, cases  # noqa: E402
 from benchmark.protocol import PROTOCOL  # noqa: E402
-from benchmark.result import result  # noqa: E402
+from benchmark.result import result, timing_table  # noqa: E402
 
 
 def selections(log):
@@ -130,7 +131,7 @@ def summarize(database, log, op, api_log, protocol=PROTOCOL):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, help="Also save results and traces to a new directory")
     parser.add_argument("--op", choices=tuple(PROFILES), action="append")
     parser.add_argument("--samples", type=int, default=PROTOCOL["samples"])
     parser.add_argument("--iterations", type=int, default=PROTOCOL["iterations"])
@@ -144,13 +145,21 @@ def main():
         iterations=options.iterations,
         warmup_ms=options.warmup_ms,
     )
-    options.output.mkdir(parents=True, exist_ok=False)
-    protocol_path = (options.output / "protocol.json").resolve()
+    if options.output is None:
+        with TemporaryDirectory(prefix="flagcv-benchmark-") as directory:
+            run(options, protocol, Path(directory))
+    else:
+        options.output.mkdir(parents=True, exist_ok=False)
+        run(options, protocol, options.output)
+
+
+def run(options, protocol, directory):
+    protocol_path = (directory / "protocol.json").resolve()
     protocol_path.write_text(json.dumps(protocol, indent=2) + "\n")
     env = dict(os.environ, FLAGCV_BENCHMARK_PROTOCOL_PATH=str(protocol_path))
     rows = []
     for op in options.op or PROFILES:
-        prefix = (options.output / op).resolve()
+        prefix = (directory / op).resolve()
         log = prefix.with_suffix(".log")
         executable = (
             options.build / "benchmark" / "cpp" / ("benchmark_" + op)
@@ -202,11 +211,11 @@ def main():
                 stdout=stream,
                 stderr=subprocess.STDOUT,
             )
-        rows.extend(
-            summarize(prefix.with_suffix(".sqlite"), log, op, api_log, protocol)
-        )
-        (options.output / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
-        print(f"{op}: {len(cases(op))} cases recorded", flush=True)
+        measured = summarize(prefix.with_suffix(".sqlite"), log, op, api_log, protocol)
+        print("\n".join(timing_table(measured)), flush=True)
+        if options.output is not None:
+            rows.extend(measured)
+            (directory / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
 
 
 if __name__ == "__main__":

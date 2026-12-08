@@ -3,8 +3,9 @@
 
 """Correctness prechecks, native comparator selection and timing for every op."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import statistics
 import time
 
@@ -133,12 +134,6 @@ def time_image(config, case, candidate, args):
             accuracy_checked=True,
         )
     output = config.getoption("output")
-    if output is None:
-        raise ValueError(
-            "Benchmark timing requires --output to retain measurement evidence"
-        )
-    traces = Path(output).with_suffix("") / case["case_id"]
-    traces.mkdir(parents=True, exist_ok=True)
     if hasattr(candidate, "prepare"):
         candidate = candidate.prepare(*args)
     with native_comparator(config, case, candidate, args) as (native, selection):
@@ -155,9 +150,18 @@ def time_image(config, case, candidate, args):
                 device_calls["baseline"] = native
         # Profiler-free API collection precedes device activity collection.
         api = measure_api(api_calls, args[0].device, protocol)
-        device = measure_device(
-            device_calls, args[0].device, traces / "timing.json.gz", protocol
-        )
+        if output is None:
+            trace_dir = TemporaryDirectory(prefix="flagcv-trace-")
+        else:
+            path = Path(output)
+            root = path.with_suffix("") if path.suffix else path.with_name(path.name + ".traces")
+            trace_dir = nullcontext(root / case["case_id"])
+        with trace_dir as directory:
+            traces = Path(directory)
+            traces.mkdir(parents=True, exist_ok=True)
+            device = measure_device(
+                device_calls, args[0].device, traces / "timing.json.gz", protocol
+            )
         config._evaluation.timings += 1
         measured = result(case, "python", device, api, kind, protocol)
         from runtime.identity import observe

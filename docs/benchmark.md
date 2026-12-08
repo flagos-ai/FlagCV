@@ -13,7 +13,7 @@ For native OpenCV CUDA comparisons, build the [OpenCV CUDA bridge](#opencv-cuda-
 
 ```bash
 python -m pytest benchmark -m add --builtin --device cuda:0 \
-  --baseline auto --record json --output /tmp/flagcv-add.json
+  --baseline auto --output /tmp/flagcv-add.json
 ```
 
 | Option | Purpose |
@@ -24,7 +24,7 @@ python -m pytest benchmark -m add --builtin --device cuda:0 \
 | `--baseline` | Choose the native comparator. Use `auto` for automatic selection or `none` to disable native comparisons. |
 | `--benchmark-profile` | Select `default` or `long`. |
 | `--benchmark-samples` | Override the number of paired rounds. |
-| `--record json` and `--output PATH` | Save results as JSON. |
+| `--output PATH` | Also save the results as JSON and retain timing traces. Without this option the table is printed and traces are temporary. |
 
 Implementation overrides and profiling examples are in the
 [Operator Development Guide](operator-development.md#python-evaluation).
@@ -35,10 +35,11 @@ Use the [device build](testing.md#device-tests) with
 `-DFLAGCV_BUILD_BENCHMARKS=ON`. NVIDIA uses the shared workload inventory:
 
 ```bash
-python -m benchmark.cpp.run --build "$BUILD_DIR" --op add \
-  --output /tmp/flagcv-cpp-add
+python -m benchmark.cpp.run --build "$BUILD_DIR" --op add
 ```
 
+Each case prints its timings and speedup. Add `--output /tmp/flagcv-cpp-add`
+to also save `results.json` and profiler traces in a new directory.
 Omit `--op` to run all operators. Both interfaces validate against OpenCV CPU
 before collecting separate GPU and API metrics. AMD/Hygon retain the executable
 at `$BUILD_DIR/backends/$BACKEND/validation/flagcv_benchmark_$BACKEND`.

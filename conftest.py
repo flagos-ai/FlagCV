@@ -70,8 +70,7 @@ def pytest_addoption(parser):
     group.addoption("--profile-warmup", type=int, default=10)
     group.addoption("--profile-iterations", type=int, default=1)
     group.addoption("--case-id", action="append", default=[])
-    group.addoption("--record", choices=["none", "log", "json"], default="none")
-    group.addoption("--output", type=Path)
+    group.addoption("--output", type=Path, help="Also save the test results as JSON")
     group.addoption(
         "--baseline", choices=("auto", "opencv-cuda", "none"), default="auto"
     )
@@ -471,22 +470,22 @@ class Evaluation:
                 config.getoption("output") or Path("benchmark_result.json"),
                 self.payload,
             )
-        elif config.getoption("record") == "json":
-            data = dict(self.results)
-            data.update(self.payload)
-            write_json(
-                config.getoption("output")
-                or Path(
-                    "benchmark_result.json" if self.payload else "accuracy_result.json"
-                ),
-                data,
-            )
-        elif config.getoption("record") == "log":
-            reporter = config.pluginmanager.get_plugin("terminalreporter")
-            if reporter:
-                reporter.write_line(
-                    json.dumps(self.payload or self.results, default=str)
-                )
+            return
+        if config.getoption("output"):
+            write_json(config.getoption("output"), {**self.results, **self.payload})
+
+    def pytest_terminal_summary(self, terminalreporter):
+        from benchmark.result import timing_table
+
+        rows = [
+            row for op in OPERATORS
+            for detail in self.payload.get(op, {}).get("details", [])
+            for row in detail["result"]
+        ]
+        if rows:
+            terminalreporter.write_sep("=", "Benchmark results")
+            for line in timing_table(rows):
+                terminalreporter.write_line(line)
 
 
 def write_json(path, data):

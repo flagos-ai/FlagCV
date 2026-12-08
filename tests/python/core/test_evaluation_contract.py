@@ -42,7 +42,7 @@ def test_probe(candidate, call):
 """
     )
     suite.runpytest_subprocess(
-        "--ref-as-candidate", "--record", "json", "--output", "out.json"
+        "--ref-as-candidate", "--output", "out.json"
     ).assert_outcomes(passed=1, failed=1)
     rows = list(json.loads((suite.path / "out.json").read_text()).values())
     assert [row["reference_candidate_calls"] for row in rows] == [1, 0]
@@ -72,7 +72,7 @@ def test_subtract(candidate): assert candidate(4) == 3
             "subtract:implementations.py",
         ]
     suite.runpytest_subprocess(
-        *options, "--record", "json", "--output", "out.json"
+        *options, "--output", "out.json"
     ).assert_outcomes(passed=2)
     rows = json.loads((suite.path / "out.json").read_text()).values()
     assert {tuple(row["candidate_calls"].items()) for row in rows} == {
@@ -170,7 +170,7 @@ def test_case_selection_is_independent_of_baseline(suite):
 def test_list_cases_contains_full_configuration(suite):
     filename = benchmark_file(suite)
     suite.runpytest_subprocess(
-        filename, "--list-cases", "--record", "json", "--output", "cases.json"
+        filename, "--list-cases", "--output", "cases.json"
     ).assert_outcomes(passed=1)
     rows = json.loads((suite.path / "cases.json").read_text())["benchmarks"][0]["cases"]
     assert [r["case_id"] for r in rows] == [c["case_id"] for c in cases("add")]

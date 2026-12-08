@@ -22,7 +22,7 @@ def test_live_benchmark_and_summarize_cases(tmp_path, monkeypatch, correct):
         commands.append(command)
         if "--install" in command:
             (output / "install-before-relocation").mkdir()
-        if "benchmark" in command and "--record" in command:
+        if "benchmark" in command and "--output" in command:
             report = {}
             for op in OPERATORS:
                 rows = []

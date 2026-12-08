@@ -98,3 +98,15 @@ def summarize(rows):
         "performance_pass": sum(ratio >= 1 for ratio in ratios),
         "mean_speedup": fmean(ratios) if ratios else None,
     }
+
+def timing_table(rows):
+    width = max(len("Case"), *(len(row["case_id"]) for row in rows))
+    yield f"{'Case':<{width}}  {'Baseline':<8}  {'Metric':<11}  {'Candidate us':>12}  {'Baseline us':>12}  {'Speedup':>9}"
+    for row in rows:
+        candidate = row["triton_us"] if "triton_us" in row else row["latency"] * 1000
+        baseline = row.get("baseline_us")
+        ratio = row["speedup"]
+        native = "-" if baseline is None else f"{baseline:.3f}"
+        speedup = "-" if ratio is None else f"{ratio:.3f}x"
+        yield (f"{row['case_id']:<{width}}  {row.get('baseline') or '-':<8}  "
+               f"{row['comparison_metric']:<11}  {candidate:12.3f}  {native:>12}  {speedup:>9}")
