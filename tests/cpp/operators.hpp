@@ -12,6 +12,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include "extrema.hpp"
+
 namespace flagcv_test {
 
 inline void configure_cpu_reference() {
@@ -87,7 +89,7 @@ inline void reference(Op op, const cv::Mat& a, const cv::Mat& b, cv::Mat& dst,
       }
       break;
     case Op::bitwise_and: cv::bitwise_and(a, b, dst, mask); break;
-    case Op::max: cv::max(a, b, dst); break;
+    case Op::max: extrema_reference(a, b, dst, true); break;
     case Op::bitwise_not: cv::bitwise_not(a, dst, mask); break;
     case Op::flip: cv::flip(a, dst, flip_code); break;
   }

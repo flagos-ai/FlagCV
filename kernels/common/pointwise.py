@@ -26,9 +26,36 @@ def _bitwise(a, b, MODE: tl.constexpr, DEPTH: tl.constexpr):
 
 
 @triton.jit
+def _extreme(a, b, MAXIMUM: tl.constexpr, DEPTH: tl.constexpr):
+    if DEPTH == tl.float32 or DEPTH == tl.float64:
+        bits = tl.uint32 if DEPTH == tl.float32 else tl.uint64
+        left = a.to(bits, bitcast=True)
+        right = b.to(bits, bitcast=True)
+        if MAXIMUM:
+            take_left = a > b
+            take_right = a < b
+            tie = left & right
+        else:
+            take_left = a < b
+            take_right = a > b
+            tie = left | right
+        # Select the input bits directly. Equal signed zeros use the tie
+        # rule, and a single NaN yields the other operand.
+        result = tl.where(
+            take_left | (b != b), left,
+            tl.where(take_right | (a != a), right, tie),
+        ).to(DEPTH, bitcast=True)
+    elif MAXIMUM:
+        result = tl.maximum(a, b)
+    else:
+        result = tl.minimum(a, b)
+    return result
+
+
+@triton.jit
 def _evaluate(a, b, scale_bits, MODE: tl.constexpr, DEPTH: tl.constexpr):
     if MODE == 7:
-        result = tl.maximum(a, b)
+        result = _extreme(a, b, True, DEPTH)
     elif MODE > 2:
         result = _bitwise(a, b, MODE, DEPTH)
     else:

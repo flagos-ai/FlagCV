@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared shape, depth and mask grid for OpenCV CUDA binary operations."""
 
 from dataclasses import dataclass
@@ -36,6 +39,7 @@ TIMING_CASES = tuple(
 CORRECTNESS_CASES = (
     *_original_cases(),
     *(Case((1, 8), dtype, special=True) for dtype in ("float32", "float64")),
+    *(Case((1, 16), dtype, special=True) for dtype in ("float32", "float64")),
 )
 
 
@@ -61,12 +65,17 @@ def make_inputs(case, device):
             torch.randn(case.shape, generator=generator).to(dtype) for _ in range(3)
         )
         if case.special:
-            a.flatten()[:8] = a.new_tensor(
-                [float("nan"), 2, float("inf"), 0.0, -0.0, -1, 3, -5]
-            )
-            b.flatten()[:8] = b.new_tensor(
-                [1, float("nan"), -float("inf"), -0.0, 0.0, -2, 3, 7]
-            )
+            nan, inf = float("nan"), float("inf")
+            one = a.new_tensor(1)
+            next_one = torch.nextafter(one, a.new_tensor(2))
+            tiny = torch.nextafter(a.new_tensor(0), one)
+            left = [nan, 2, inf, 0.0, -0.0, -1, 3, -5, nan, -0.0, 0.0,
+                    -inf, 1, next_one, tiny, -tiny]
+            right = [1, -nan, -inf, -0.0, 0.0, -2, 3, 7, -nan, -0.0, 0.0,
+                     -inf, next_one, 1, 0.0, -0.0]
+            width = case.shape[1]
+            a[0].copy_(a.new_tensor(left[:width]))
+            b[0].copy_(b.new_tensor(right[:width]))
     else:
         info = torch.iinfo(dtype)
         a, b, dst = (
