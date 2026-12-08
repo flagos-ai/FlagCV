@@ -19,6 +19,11 @@ See the [C++ API guide](cpp-operators.md) for operand and stream requirements.
 | `bitwise_not` | All `Depth` values | Bitwise operations on stored values, optional mask, in-place |
 | `flip` | All `Depth` values | Bit-for-bit movement, in-place. Positive reverses columns, zero reverses rows, negative reverses both. |
 
+Floating-point `min` selects the non-NaN operand when exactly one input is
+NaN, and returns NaN when both are NaN. Mixed signed zeros produce
+`-0`; two zeros with the same sign retain that sign. Finite results are
+compared exactly, including the sign of zero. NaN payloads may differ.
+
 See [Numerical Accuracy](testing.md#numerical-accuracy) for reference rules and
 [Benchmarking](benchmark.md) for performance workloads.
 

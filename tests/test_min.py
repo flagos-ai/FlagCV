@@ -8,7 +8,7 @@ from functools import partial
 
 import pytest
 import torch
-from helpers.tolerance import assert_bitwise_equal
+from helpers.tolerance import assert_bitwise_equal, assert_extrema_equal
 from reference import get_reference
 from workloads.min import CORRECTNESS_CASES, OP_NAME, make_inputs
 
@@ -73,8 +73,8 @@ def test_min(case, candidate, native_reference, pytestconfig):
     with scope:
         got = _check_call(candidate, args)
         if native_reference is not None:
-            assert_bitwise_equal(got, _check_call(native_reference, build()))
-    assert_bitwise_equal(got, expected)
+            assert_extrema_equal(got, _check_call(native_reference, build()))
+    assert_extrema_equal(got, expected)
 
 
 @pytest.mark.min
@@ -111,5 +111,5 @@ def test_min_pitched_roi(
         actual = _check_call(candidate, args)
         if native_reference is not None:
             native = _check_call(native_reference, build())
-            assert_bitwise_equal(actual._base, native._base)
-    assert_bitwise_equal(actual._base, expected._base)
+            assert_extrema_equal(actual._base, native._base)
+    assert_extrema_equal(actual._base, expected._base)
