@@ -69,7 +69,9 @@ const char* last_error() { return "runtime test backend rejected invalid launch"
 }  // namespace
 
 extern "C" const FlagcvBackendV2* flagcv_backend_v2() {
-  static const FlagcvBackendV2 backend{FLAGCV_BACKEND_VERSION, 0, create, destroy, device_id,
-                                      target, load, unload, launch, last_error};
+  static const FlagcvBackendV2 backend{
+      FLAGCV_BACKEND_VERSION, 0, create, destroy, device_id, target, load,
+      unload, launch, last_error, nullptr, nullptr, nullptr,
+  };
   return &backend;
 }

@@ -7,6 +7,8 @@
 
 #include "src/image/types.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -14,6 +16,27 @@
 #include <utility>
 
 namespace flagcv {
+
+// Round constant borders before interpolation or blob normalization.
+inline double border_scalar(double value, Depth depth) {
+  if (!is_integer(depth)) return value;
+  value = std::nearbyint(value);
+  switch (depth) {
+    case Depth::k8U:
+      return std::clamp(value, 0.0, 255.0);
+    case Depth::k8S:
+      return std::clamp(value, -128.0, 127.0);
+    case Depth::k16U:
+      return std::clamp(value, 0.0, 65535.0);
+    case Depth::k16S:
+      return std::clamp(value, -32768.0, 32767.0);
+    case Depth::k32S:
+      return std::clamp(value, double(std::numeric_limits<int>::min()),
+                        double(std::numeric_limits<int>::max()));
+    default:
+      return value;
+  }
+}
 
 /*
  * Builds the internal spec, converting the byte pitch to an element stride.
@@ -107,6 +130,13 @@ inline bool images_overlap(const GpuMat& a, const GpuMat& b) {
     }
   }
   return false;
+}
+
+inline void require_dense(const ImageSpec& image) {
+  if (image.channels > 4 ||
+      image.row_stride != std::int64_t{image.width} * image.channels)
+    throw std::invalid_argument(
+        "operation requires tightly packed 1-4 channel images");
 }
 
 inline void require_same_layout(const ImageSpec& a, const ImageSpec& b) {

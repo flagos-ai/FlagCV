@@ -91,12 +91,13 @@ Add an entry to the `kernels` array of the [kernel registry](../kernels/registry
 Match `name` to `op.kernel`. The source path is relative to the registry.
 List imported shared sources under `dependencies` so the compiler identity
 and installation include them. Reuse an existing plan when the signature
-matches. Register new plans in [providers.py](../compiler/flagcv_codegen/providers.py).
+matches. Define `launch_plan(request, facts)` in the kernel source that owns
+the plan. The compiler resolves the plan name through the common registry.
 
 ```python
-def plan_my_op(request, facts):
+def launch_plan(request, facts):
     # Choose block dimensions and warps within the provider limits.
-    block_x = _power_of_two_at_most(max(facts["tile"] // 4, 64))
+    block_x = 256
     tuning = {"BLOCK_X": block_x, "BLOCK_Y": 1}
     grid = [
         {"product": ["width", "CHANNELS"], "block": block_x},
@@ -104,9 +105,6 @@ def plan_my_op(request, facts):
         1,
     ]
     return tuning, min(4, facts["max_warps"]), grid
-
-
-PLANS["my_op"] = plan_my_op
 ```
 
 Use the trailing constexpr names as tuning keys. Grid expressions refer to
@@ -126,18 +124,14 @@ the [operator inventory](operators.md).
 
 ### Python evaluation
 
-1. Add a CPU reference in `reference/<op>.py` and a correctness test in
-   `tests/test_<op>.py`. Add argument encoding and prepared launches to the
-   [kernel candidate adapter](../helpers/kernel_candidate.py).
-2. Register the [Core workload](../workloads/core.py). See the
-   [input builder](../workloads/add.py) and [benchmark](../benchmark/test_add_benchmark.py).
-   Python benchmarks and Optest recipes share input definitions. C++ cases
-   come from the same Core definition.
-3. For an equivalent native comparator that uses the same stream and a
-   preallocated output, follow the [baseline recipe](../baseline/add.py) and
-   its [correctness preflight](../baseline/__recipe.py). Keep
-   [operator metadata](../conf/operators.yaml), [pytest markers](../pytest.ini)
-   and recipe names aligned. See [baseline collection](benchmark.md#nvidia-baseline-collection-with-optest).
+1. Define dtype, shape and mode cases in `workloads/<op>.py` and explicitly
+   register the operator in [image_cases.py](../workloads/image_cases.py).
+2. Add OpenCV CPU reference dispatch in `reference/opencv/operation.hpp` and
+   performance baseline dispatch in `baseline/opencv/operation.hpp`. Both
+   interfaces share these implementations. Unsupported CUDA workloads select CPU.
+3. Add correctness and benchmark entries under `tests/python/`, `benchmark/python/`,
+   `tests/cpp/` and `benchmark/cpp/`. All four consume the same workload inventory.
+   Extend parameter regressions separately when a boundary needs extra coverage.
 
 The operator's `@pytest.mark.OP` selects its workload and CPU reference.
 `--builtin` uses the production configuration. Use `--override OP:FILE[:FUNCTION]`
@@ -146,8 +140,8 @@ independent reference. Reports include stable case IDs.
 
 ```bash
 python -m pytest benchmark -m add --list-cases --output /tmp/add-cases.json
-python -m pytest tests/test_add.py --device cpu --ref-as-candidate
-python -m pytest tests/test_add.py --override add:/path/to/candidate.py --device cuda:0
+python -m pytest tests/python/test_add.py --device cpu --ref-as-candidate
+python -m pytest tests/python/test_add.py --override add:/path/to/candidate.py --device cuda:0
 python -m pytest benchmark -m add --profile-only --builtin --case-id "$CASE_ID" \
   --profile-warmup 10 --profile-iterations 1
 ```

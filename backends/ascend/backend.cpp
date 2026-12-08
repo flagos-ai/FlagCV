@@ -208,6 +208,7 @@ flagcv_backend_v2() {
       unload,
       launch,
       last_error,
+      nullptr, nullptr, nullptr,
   };
   return &table;
 }

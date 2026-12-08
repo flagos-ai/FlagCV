@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared pytest contract for FlagCV correctness and benchmark evaluation."""
 
 import importlib.util
@@ -8,19 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from helpers.benchmark_protocol import PROFILES
+from benchmark.protocol import PROFILE_OVERRIDES
 from reference import get_reference
 from runtime import resolve_device
 from workloads.core import python_cases
 
+from workloads.image_cases import PROFILES as OPERATOR_PROFILES
+
 _ROOT = Path(__file__).resolve().parent
-OPERATORS = tuple(
-    sorted(
-        path.stem
-        for path in (_ROOT / "reference").glob("*.py")
-        if not path.stem.startswith("_")
-    )
-)
+
+OPERATORS = tuple(sorted(OPERATOR_PROFILES))
 
 
 def _test_operator(item):
@@ -70,21 +70,32 @@ def pytest_addoption(parser):
     group.addoption("--profile-warmup", type=int, default=10)
     group.addoption("--profile-iterations", type=int, default=1)
     group.addoption("--case-id", action="append", default=[])
-    group.addoption("--record", choices=["none", "log", "json"], default="none")
-    group.addoption("--output", type=Path)
+    group.addoption("--output", type=Path, help="Also save the test results as JSON")
     group.addoption(
         "--baseline", choices=("auto", "opencv-cuda", "none"), default="auto"
     )
-    group.addoption("--benchmark-profile", choices=tuple(PROFILES), default="default",
-                    help="Python timing preset: default 25 ms, long 1000 ms warmup")
-    group.addoption("--warmup", type=int, help="Non-Graph warmup in milliseconds")
-    group.addoption("--iter", type=int, help="Non-Graph measurement budget in milliseconds")
-    group.addoption("--base-data", type=Path, help="External NVIDIA baseline collected by Optest")
-    group.addoption("--target-profile", type=Path, help="Measured target resource data by stable case ID")
+    group.addoption(
+        "--benchmark-profile",
+        choices=tuple(PROFILE_OVERRIDES),
+        default="default",
+        help="Sampling preset; long extends the warmup period",
+    )
+    group.addoption("--warmup", type=int, help="Minimum warmup duration in milliseconds")
+    group.addoption(
+        "--iter", type=int, help="Legacy option; use --benchmark-iterations"
+    )
+    group.addoption(
+        "--benchmark-iterations", type=int, help="Invocations per timing sample"
+    )
     group.addoption("--ref", choices=("cpu",), help="Use the OpenCV CPU reference")
-    group.addoption("--collect-marks", type=Path, help="Record collected operator marks for Optest")
-    group.addoption("--benchmark-samples", type=int,
-                    help="Override the timing preset's paired sample count")
+    group.addoption(
+        "--collect-marks", type=Path, help="Record collected operator marks for Optest"
+    )
+    group.addoption(
+        "--benchmark-samples",
+        type=int,
+        help="Override the timing preset's paired sample count",
+    )
     group.addoption("--reference", metavar="FILE:FUNCTION", help="Independent oracle")
 
 
@@ -102,6 +113,15 @@ def pytest_configure(config):
         )
     if enabled("dummy_report") and not enabled("dummy_candidate"):
         raise pytest.UsageError("--dummy-report requires --dummy-candidate")
+    if config.getoption("iter") is not None:
+        raise pytest.UsageError(
+            "--iter is a retired millisecond budget; use --benchmark-iterations"
+        )
+    if (
+        config.getoption("benchmark_iterations") is not None
+        and config.getoption("benchmark_iterations") < 1
+    ):
+        raise pytest.UsageError("--benchmark-iterations must be positive")
     selected = config.getoption("case_id")
     if len(selected) != len(set(selected)):
         raise pytest.UsageError("Duplicate --case-id values are not allowed")
@@ -135,13 +155,12 @@ def pytest_configure(config):
             raise pytest.UsageError(
                 "Candidate validation requires execution without xdist"
             )
-    if config.getoption("benchmark_samples") is None:
-        config.option.benchmark_samples = PROFILES[config.getoption("benchmark_profile")].samples
-    if config.getoption("benchmark_samples") < 1:
+    samples = config.getoption("benchmark_samples")
+    if samples is not None and samples < 1:
         raise pytest.UsageError("--benchmark-samples must be positive")
-    warmup, measure = config.getoption("warmup"), config.getoption("iter")
-    if (warmup is not None and warmup < 0) or (measure is not None and measure <= 0):
-        raise pytest.UsageError("benchmark warmup must be nonnegative and --iter positive")
+    warmup = config.getoption("warmup")
+    if warmup is not None and warmup < 0:
+        raise pytest.UsageError("--warmup must be nonnegative")
     for operator in OPERATORS:
         config.addinivalue_line("markers", f"{operator}: FlagCV operator evaluation")
     config._evaluation = Evaluation(config)
@@ -179,6 +198,7 @@ class Evaluation:
 
         invoke.source = source
         if hasattr(function, "prepare"):
+
             def prepare(*args):
                 prepared = function.prepare(*args)
                 observed = self.observe(prepared, source)
@@ -392,7 +412,9 @@ class Evaluation:
     def pytest_sessionfinish(self, session, exitstatus):
         config = self.config
         if config.getoption("dummy_candidate"):
-            requested = config._flagcv_selected_cases if config.getoption("case_id") else set()
+            requested = (
+                config._flagcv_selected_cases if config.getoption("case_id") else set()
+            )
             reached = {
                 record["case_id"]
                 for record in self.records
@@ -448,22 +470,22 @@ class Evaluation:
                 config.getoption("output") or Path("benchmark_result.json"),
                 self.payload,
             )
-        elif config.getoption("record") == "json":
-            data = dict(self.results)
-            data.update(self.payload)
-            write_json(
-                config.getoption("output")
-                or Path(
-                    "benchmark_result.json" if self.payload else "accuracy_result.json"
-                ),
-                data,
-            )
-        elif config.getoption("record") == "log":
-            reporter = config.pluginmanager.get_plugin("terminalreporter")
-            if reporter:
-                reporter.write_line(
-                    json.dumps(self.payload or self.results, default=str)
-                )
+            return
+        if config.getoption("output"):
+            write_json(config.getoption("output"), {**self.results, **self.payload})
+
+    def pytest_terminal_summary(self, terminalreporter):
+        from benchmark.result import timing_table
+
+        rows = [
+            row for op in OPERATORS
+            for detail in self.payload.get(op, {}).get("details", [])
+            for row in detail["result"]
+        ]
+        if rows:
+            terminalreporter.write_sep("=", "Benchmark results")
+            for line in timing_table(rows):
+                terminalreporter.write_line(line)
 
 
 def write_json(path, data):
@@ -517,7 +539,7 @@ def candidate(request):
         request.node._reference_declared = True
         return state.observe(reference, "reference")
     if config.getoption("builtin"):
-        from helpers.kernel_candidate import candidate_for
+        from tests.python.common.candidate import candidate_for
 
         return state.observe(candidate_for(operator, runtime.vendor), "builtin")
     function = request.getfixturevalue("_override_candidates").get(operator)
@@ -547,8 +569,14 @@ def emit(config, data):
 def pytest_collection_modifyitems(config, items):
     marks = config.getoption("collect_marks")
     if marks:
-        write_json(marks, [{"marks": [op], "nodeid": item.nodeid}
-                           for item in items if (op := _test_operator(item))])
+        write_json(
+            marks,
+            [
+                {"marks": [op], "nodeid": item.nodeid}
+                for item in items
+                if (op := _test_operator(item))
+            ],
+        )
     dummy_operator = config.getoption("dummy_candidate")
     if dummy_operator:
         selected = [item for item in items if _test_operator(item) == dummy_operator]

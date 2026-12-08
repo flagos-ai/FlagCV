@@ -1,6 +1,28 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 # Operator sources are added here as they land: one file per family under
 # core/ or imgproc/, plus its lowering under lowering/.
-add_library(flagcv
+add_library(
+  flagcv
+  core/copy_make_border.cpp
+  core/in_range.cpp
+  imgproc/blob.cpp
+  imgproc/cvt_color.cpp
+  imgproc/find_contours.cpp
+  imgproc/gaussian_blur.cpp
+  imgproc/geometry.cpp
+  imgproc/resize.cpp
+  imgproc/threshold.cpp
+  lowering/blob.cpp
+  lowering/copy_make_border.cpp
+  lowering/cvt_color.cpp
+  lowering/find_contours.cpp
+  lowering/gaussian_blur.cpp
+  lowering/geometry.cpp
+  lowering/in_range.cpp
+  lowering/resize.cpp
+  lowering/threshold.cpp
   core/arithmetic.cpp
   core/bitwise.cpp
   core/flip.cpp

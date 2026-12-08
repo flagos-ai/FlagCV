@@ -34,6 +34,16 @@
 extern "C" {
 #endif
 
+typedef struct FlagcvKernelCall {
+  void* kernel;
+  unsigned int grid[3];
+  unsigned int block_threads;
+  unsigned int shared_bytes;
+  void** args;
+  const unsigned int* kinds;
+  unsigned int num_args;
+} FlagcvKernelCall;
+
 typedef struct FlagcvBackendV2 {
   /* FLAGCV_BACKEND_VERSION the plugin was built against. */
   int version;
@@ -72,8 +82,8 @@ typedef struct FlagcvBackendV2 {
    * launch convention: one pointer per kernel argument, pointing at its value,
    * in kernel order and including the trailing scratch pointers when
    * appends_scratch_args is set. `kinds` has one entry per element of `args`:
-   * 0 for a 64-bit value (a device pointer or an i64), 1 for a 32-bit value
-   * (an i32). Backends that launch through a pointer array ignore `kinds`;
+   * 0 for a 64-bit value (pointer, i64 or fp64), 1 for a 32-bit value
+   * (i32 or fp32). Backends that launch through a pointer array ignore `kinds`;
    * Ascend packs arguments by width and needs it.
    * Must not compile, autotune or synchronize.
    */
@@ -83,6 +93,13 @@ typedef struct FlagcvBackendV2 {
                 unsigned int num_args);
 
   const char* (*last_error)(void);
+
+  /* Optional ordered kernel graphs. Set all three callbacks or none.
+   * Build the runtime and plugins together against this private table. */
+  int (*graph_create)(void* context, const FlagcvKernelCall* calls, size_t count,
+                      void** graph);
+  int (*graph_launch)(void* context, void* graph, void* stream);
+  void (*graph_destroy)(void* context, void* graph);
 } FlagcvBackendV2;
 
 /* Exported by every plugin under the name FLAGCV_BACKEND_ENTRY. */

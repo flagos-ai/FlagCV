@@ -3,13 +3,14 @@
 #include <flagcv/core.hpp>
 
 #include "src/lowering/lowering.hpp"
-#include "src/runtime/runtime.hpp"
+#include "src/runtime/execution.hpp"
 
 namespace flagcv {
 
 void flip(Handle& handle, const GpuMat& src, const GpuMat& dst, int flip_code,
           Stream stream) {
-  launch(handle, lower_flip(src, dst, flip_code), stream);
+  execute(handle, stream, "flip", [&] { return lower_flip(src, dst, flip_code); },
+          src, dst, flip_code);
 }
 
 void flip(const GpuMat& src, const GpuMat& dst, int flip_code,

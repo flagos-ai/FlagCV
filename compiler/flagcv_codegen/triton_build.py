@@ -139,7 +139,7 @@ def compile_jit(request, provider, num_stages=1):
         if param["type"] == "constexpr":
             signature[param["name"]] = "constexpr"
             constexprs[param["name"]] = param["value"]
-        elif param["type"] in ("i32", "i64"):
+        elif param["type"] in ("i32", "i64", "fp32", "fp64"):
             signature[param["name"]] = param["type"]
             if param.get("div16"):
                 attrs[(len(request["images"]) + offset,)] = [["tt.divisibility", 16]]
@@ -156,7 +156,26 @@ def compile_jit(request, provider, num_stages=1):
         )
     backend = triton.compiler.make_backend(target)
     provider.qualify(target, triton.__version__, type(backend).__module__)
-    options = backend.parse_options({"num_warps": num_warps, "num_stages": num_stages})
+    fuse = not (
+        request["kernel"]
+        in (
+            "resize",
+            "warp_affine",
+            "warp_perspective",
+            "remap",
+            "blob_from_images_with_params",
+        )
+        and request["images"][0]["depth"] in ("16U", "16S")
+    )
+    if request["kernel"] in ("warp_affine", "warp_perspective", "remap"):
+        fuse = False
+    options = backend.parse_options(
+        {
+            "num_warps": num_warps,
+            "num_stages": num_stages,
+            "enable_fp_fusion": fuse,
+        }
+    )
     # Deliberately no fn.create_binder(): it probes the active driver, which
     # imports torch and initialises a device. ASTSource compilation does not
     # need it, and the explicit target keeps this process device-free.

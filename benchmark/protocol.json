@@ -1,0 +1,17 @@
+{
+  "method": "cupti_kernel_span",
+  "warmup": 20,
+  "samples": 3,
+  "iterations": 64,
+  "cache_bytes": 268435456,
+  "aggregation": "median_of_sample_means",
+  "stream": "non_default",
+  "synchronize_each_invocation": true,
+  "schema_version": "flagcv.timing/v2",
+  "gpu_method_nvidia": "cupti_kernel_span",
+  "gpu_method_other": "device_event",
+  "api_method": "wall_clock",
+  "api_boundary": "call_to_completion",
+  "api_profiler": false,
+  "warmup_ms": 25
+}

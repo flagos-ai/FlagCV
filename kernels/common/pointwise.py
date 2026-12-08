@@ -3,6 +3,13 @@
 
 """Pitched and interleaved array-array kernels for the C++ runtime."""
 
+from kernels.common._row_tiling import (
+    grid_width,
+    limit_grid_rows,
+    row_tiles,
+    use_cuda_tiles,
+)
+
 import triton
 import triton.language as tl
 
@@ -180,3 +187,28 @@ def multiply_kernel(
         src1_row_stride, src2_row_stride, dst_row_stride, 0, scale_bits,
         CHANNELS, 2, PACKED, False, BLOCK_X, BLOCK_Y, ROW_GRID_LIMIT,
     )
+
+
+def launch_plan(request, facts):
+    tuning, warps, grid = row_tiles(request, facts)
+    params = {p["name"]: p for p in request["params"]}
+    packed = params.get("PACKED", {}).get("value", False)
+    if packed:
+        tuning["BLOCK_Y"] = 1
+        grid = [
+            {"product": [*grid_width(request), "height"], "block": tuning["BLOCK_X"]},
+            1,
+            1,
+        ]
+    if use_cuda_tiles(request, facts):
+        bitwise = request["kernel"] in ("bitwise_and", "bitwise_not")
+        if packed:
+            block = 256
+            if params["width"].get("div16"):
+                block = 4096 if bitwise else 1024
+            tuning["BLOCK_X"] = grid[0]["block"] = block
+        elif bitwise and params["CHANNELS"]["value"] > 1:
+            tuning.update(BLOCK_X=256, BLOCK_Y=4)
+            grid[0]["block"], grid[1]["block"] = 256, 4
+        limit_grid_rows(tuning, grid)
+    return tuning, warps, grid

@@ -1,6 +1,7 @@
 /* Copyright (c) 2025-2026 BAAI. SPDX-License-Identifier: Apache-2.0 */
 
 #include "src/runtime/runtime.hpp"
+#include "src/runtime/execution.hpp"
 
 #include <dlfcn.h>
 
@@ -57,7 +58,9 @@ const char* depth_name(Depth depth) {
  */
 const FlagcvBackendV2& load_plugin(const std::string& backend) {
   if (backend == "hip")
-    throw Error("flagcv: the hip backend was removed; select amd (ROCm) or hygon (DTK).");
+    throw Error(
+        "flagcv: the hip backend was removed; select amd (ROCm) or hygon "
+        "(DTK).");
   static std::mutex mutex;
   static std::map<std::string, const FlagcvBackendV2*> plugins;
   std::lock_guard<std::mutex> lock(mutex);
@@ -88,6 +91,11 @@ const FlagcvBackendV2& load_plugin(const std::string& backend) {
     ::dlclose(library);
     throw Error("flagcv: " + path +
                 " was built against a different plugin interface version");
+  }
+  if ((table->graph_create != nullptr) != (table->graph_launch != nullptr) ||
+      (table->graph_create != nullptr) != (table->graph_destroy != nullptr)) {
+    ::dlclose(library);
+    throw Error("flagcv: " + path + " has incomplete graph callbacks");
   }
   plugins.emplace(backend, table);
   return *table;
@@ -156,6 +164,8 @@ std::int64_t signature_value(const ImageSpec& image) {
 std::int64_t signature_value(const LoweredOp::Param& param) {
   // For each registry name, the ordering and constexpr positions are fixed
   // by lowering. Runtime values contribute their ABI and alignment only.
+  if (param.scalar_type == LoweredOp::Param::ScalarType::kFloat64) return 4;
+  if (param.scalar_type == LoweredOp::Param::ScalarType::kFloat32) return 5;
   return param.compile_time ? param.value
                             : (fits_i32(param.value) << 1) | divisible16(param);
 }
@@ -171,6 +181,44 @@ thread_local ThreadDevices thread_devices;
 
 }  // namespace
 
+namespace {
+// Own argument storage until the native launch or graph construction copies it.
+// Single launches use stack-backed PMR storage; graph preparation uses the
+// heap.
+struct PreparedLaunch {
+  explicit PreparedLaunch(std::pmr::memory_resource* memory)
+      : device_ptrs(memory),
+        wide(memory),
+        narrow(memory),
+        scalars(memory),
+        float_scalars(memory),
+        args(memory),
+        kinds(memory) {}
+  PreparedLaunch(PreparedLaunch&&) = default;
+  PreparedLaunch(const PreparedLaunch&) = delete;
+  FlagcvKernelCall call{};
+  std::pmr::vector<std::uint64_t> device_ptrs;
+  std::pmr::vector<std::int64_t> wide;
+  std::pmr::vector<std::int32_t> narrow;
+  std::pmr::vector<double> scalars;
+  std::pmr::vector<float> float_scalars;
+  std::pmr::vector<void*> args;
+  std::pmr::vector<unsigned int> kinds;
+};
+}  // namespace
+
+struct ExecutionPlan {
+  explicit ExecutionPlan(const InvocationKey& value) : key(value) {}
+  ~ExecutionPlan() {
+    if (graph) plugin->graph_destroy(context, graph);
+  }
+  InvocationKey key;
+  std::vector<PreparedLaunch> launches;
+  const FlagcvBackendV2* plugin = nullptr;
+  void* context = nullptr;
+  void* graph = nullptr;
+};
+
 struct Handle::State {
   std::string backend;
   int device = 0;
@@ -180,10 +228,15 @@ struct Handle::State {
   std::string target;
   std::string compiler_identity;  // fetched on the first launch
   std::unordered_multimap<std::size_t, LoadedKernel> kernels;
+  std::unordered_map<std::string_view, std::unique_ptr<ExecutionPlan>> plans;
+  std::string graph_key;
+  std::unique_ptr<ExecutionPlan> sequence;  // Latest explicit lowered sequence.
 
   ~State() {
     // The cache goes before the plugin context it was loaded into.
     if (plugin == nullptr) return;
+    plans.clear();
+    sequence.reset();
     for (auto& entry : kernels) plugin->unload(context, entry.second.kernel);
     kernels.clear();
     if (context != nullptr) plugin->destroy_context(context);
@@ -270,12 +323,15 @@ ResolvedKernel resolve_kernel(const std::string& backend,
 }
 
 void launch_pointwise(Handle& handle, const GpuMat& src1, const GpuMat& src2,
-                      const GpuMat& dst, const GpuMat* mask,
-                      PointwiseMode mode, Stream stream, double scale) {
-  launch(handle, lower_pointwise(src1, src2, dst, mask, mode, scale), stream);
+                      const GpuMat& dst, const GpuMat* mask, PointwiseMode mode,
+                      Stream stream, double scale) {
+  execute(handle, stream, "pointwise", [&] {
+    return lower_pointwise(src1, src2, dst, mask, mode, scale);
+  }, src1, src2, dst, mask != nullptr, mask ? *mask : GpuMat{}, mode, scale);
 }
 
-void launch(Handle& handle, LoweredOp op, Stream stream) {
+static PreparedLaunch prepare_launch(Handle& handle, const LoweredOp& op,
+                                     std::pmr::memory_resource* memory) {
   auto& state = HandleAccess::state(handle);
   const FlagcvBackendV2& plugin = *state.plugin;
   if (state.compiler_identity.empty())
@@ -328,7 +384,11 @@ void launch(Handle& handle, LoweredOp op, Stream stream) {
     for (std::size_t i = 0; i < op.params.size(); ++i) {
       const auto& param = op.params[i];
       body << (i ? "," : "") << "{\"name\":" << json::quote(param.name);
-      if (param.compile_time)
+      if (param.scalar_type == LoweredOp::Param::ScalarType::kFloat64)
+        body << ",\"type\":\"fp64\"}";
+      else if (param.scalar_type == LoweredOp::Param::ScalarType::kFloat32)
+        body << ",\"type\":\"fp32\"}";
+      else if (param.compile_time)
         body << ",\"type\":\"constexpr\",\"value\":" << param.value << "}";
       else
         body << ",\"type\":\"" << runtime_type(param.value)
@@ -412,25 +472,40 @@ void launch(Handle& handle, LoweredOp op, Stream stream) {
 
   // Native launch convention: one pointer per kernel argument, to its value.
   // `kinds` records each argument's width in the same order: 0 for an 8-byte
-  // value (device pointer or i64), 1 for a 4-byte one (i32). Only Ascend's
-  // packed launch needs it; the others launch from the pointer array alone.
-  std::byte argument_storage[640];
-  std::pmr::monotonic_buffer_resource argument_memory(argument_storage, sizeof(argument_storage));
-  std::pmr::vector<std::int64_t> wide(&argument_memory);
-  std::pmr::vector<std::int32_t> narrow(&argument_memory);
-  std::pmr::vector<void*> args(&argument_memory);
-  std::pmr::vector<unsigned int> kinds(&argument_memory);
+  // value (pointer, i64 or fp64), 1 for a 4-byte one (i32 or fp32). Only
+  // Ascend's packed launch needs it; the others launch from the pointer array
+  // alone.
+  PreparedLaunch prepared(memory);
+  prepared.device_ptrs.resize(op.images.size() + 2, 0);
+  auto& device_ptrs = prepared.device_ptrs;
+  auto& wide = prepared.wide;
+  auto& narrow = prepared.narrow;
+  auto& scalars = prepared.scalars;
+  scalars.reserve(op.params.size());
+  auto& float_scalars = prepared.float_scalars;
+  float_scalars.reserve(op.params.size());
   wide.reserve(op.params.size());
   narrow.reserve(op.params.size());
+  auto& args = prepared.args;
+  auto& kinds = prepared.kinds;
   args.reserve(op.images.size() + op.params.size() + 2);
   kinds.reserve(args.capacity());
-  for (auto& image : op.images) {
-    args.push_back(&image.address);
+  for (std::size_t i = 0; i < op.images.size(); ++i) {
+    device_ptrs[i] = op.images[i].address;
+    args.push_back(&device_ptrs[i]);
     kinds.push_back(0);
   }
   for (const auto& param : op.params) {
     if (param.compile_time) continue;  // baked into the binary, not an argument
-    if (fits_i32(param.value)) {
+    if (param.scalar_type == LoweredOp::Param::ScalarType::kFloat32) {
+      float_scalars.push_back(static_cast<float>(param.real_value));
+      args.push_back(&float_scalars.back());
+      kinds.push_back(1);
+    } else if (param.scalar_type == LoweredOp::Param::ScalarType::kFloat64) {
+      scalars.push_back(param.real_value);
+      args.push_back(&scalars.back());
+      kinds.push_back(0);
+    } else if (fits_i32(param.value)) {
       narrow.push_back(static_cast<std::int32_t>(param.value));
       args.push_back(&narrow.back());
       kinds.push_back(1);
@@ -440,20 +515,130 @@ void launch(Handle& handle, LoweredOp op, Stream stream) {
       kinds.push_back(0);
     }
   }
-  std::uint64_t global_scratch = 0, profile_scratch = 0;
   if (kernel.appends_scratch_args) {
-    // The compiler verified both pointer slots and zero allocation sizes.
-    args.push_back(&global_scratch);
-    args.push_back(&profile_scratch);
+    // Triton's ABI ends with two scratch pointers. The compiler rejects any
+    // kernel that needs real scratch memory, so null is correct here.
+    args.push_back(&device_ptrs[op.images.size()]);
+    args.push_back(&device_ptrs[op.images.size() + 1]);
     kinds.push_back(0);
     kinds.push_back(0);
   }
 
-  if (plugin.launch(state.context, kernel.kernel, grid, kernel.block_threads,
-                    kernel.shared_bytes, stream, args.data(), kinds.data(),
-                    static_cast<unsigned int>(args.size())) != 0) {
-    throw Error(plugin.last_error());
+  prepared.call.kernel = kernel.kernel;
+  std::copy_n(grid, 3, prepared.call.grid);
+  prepared.call.block_threads = kernel.block_threads;
+  prepared.call.shared_bytes = kernel.shared_bytes;
+  prepared.call.args = args.data();
+  prepared.call.kinds = kinds.data();
+  prepared.call.num_args = static_cast<unsigned int>(args.size());
+  return prepared;
+}
+
+void launch(Handle& handle, LoweredOp op, Stream stream) {
+  std::byte storage[1024];
+  std::pmr::monotonic_buffer_resource memory(storage, sizeof(storage));
+  auto prepared = prepare_launch(handle, op, &memory);
+  const auto& call = prepared.call;
+  auto& state = HandleAccess::state(handle);
+  if (state.plugin->launch(state.context, call.kernel, call.grid,
+                           call.block_threads, call.shared_bytes, stream,
+                           call.args, call.kinds, call.num_args) != 0)
+    throw Error(state.plugin->last_error());
+}
+
+static std::unique_ptr<ExecutionPlan> prepare_plan(
+    Handle& handle, const InvocationKey& key, const std::vector<LoweredOp>& stages) {
+  auto& state = HandleAccess::state(handle);
+  auto plan = std::make_unique<ExecutionPlan>(key);
+  plan->launches.reserve(stages.size());
+  for (const auto& stage : stages)
+    plan->launches.push_back(
+        prepare_launch(handle, stage, std::pmr::get_default_resource()));
+  if (stages.size() > 1 && state.plugin->graph_create) {
+    plan->plugin = state.plugin;
+    plan->context = state.context;
+    std::vector<FlagcvKernelCall> calls;
+    for (const auto& launch : plan->launches) calls.push_back(launch.call);
+    if (state.plugin->graph_create(state.context, calls.data(), calls.size(),
+                                   &plan->graph) != 0)
+      throw Error(state.plugin->last_error());
   }
+  return plan;
+}
+
+static void run_plan(Handle& handle, const ExecutionPlan& plan, Stream stream) {
+  auto& state = HandleAccess::state(handle);
+  if (plan.graph) {
+    if (state.plugin->graph_launch(state.context, plan.graph, stream) != 0)
+      throw Error(state.plugin->last_error());
+    return;
+  }
+  for (const auto& prepared : plan.launches) {
+    const auto& call = prepared.call;
+    if (state.plugin->launch(state.context, call.kernel, call.grid,
+                            call.block_threads, call.shared_bytes, stream,
+                            call.args, call.kinds, call.num_args) != 0)
+      throw Error(state.plugin->last_error());
+  }
+}
+
+void execute_cached(Handle& handle, Stream stream, const InvocationKey& key,
+                    PlanBuilder build, void* context) {
+  auto& state = HandleAccess::state(handle);
+  auto found = state.plans.find(key.operation);
+  if (found == state.plans.end() || !(found->second->key == key)) {
+    // Validate and prepare the replacement before discarding a valid plan.
+    auto plan = prepare_plan(handle, key, build(context));
+    state.plans[key.operation] = std::move(plan);
+    found = state.plans.find(key.operation);
+  }
+  run_plan(handle, *found->second, stream);
+}
+
+void launch_sequence(Handle& handle, const std::vector<LoweredOp>& stages,
+                     Stream stream) {
+  auto& state = HandleAccess::state(handle);
+  // Graphs bind argument VALUES, unlike compiled-kernel caches. Include
+  // addresses, all scalar values and metadata so changed buffers or parameters
+  // cannot replay a stale call. Pixel contents are deliberately absent: kernels
+  // reread them.
+  std::string key;
+  auto append = [&](const auto& value) {
+    key.append(reinterpret_cast<const char*>(&value), sizeof(value));
+  };
+  auto name = [&](std::string_view value) {
+    append(value.size());
+    key += value;
+  };
+  append(stages.size());
+  for (const auto& stage : stages) {
+    name(stage.kernel);
+    append(stage.images.size());
+    for (const auto& image : stage.images) {
+      name(image.name);
+      append(image.address);
+      append(image.depth);
+      append(image.channels);
+      append(image.width);
+      append(image.height);
+      append(image.row_stride);
+    }
+    append(stage.params.size());
+    for (const auto& param : stage.params) {
+      name(param.name);
+      append(param.value);
+      append(param.real_value);
+      append(param.scalar_type);
+      append(param.compile_time);
+      append(param.divisibility_hint);
+    }
+  }
+  if (!state.sequence || key != state.graph_key) {
+    auto plan = prepare_plan(handle, InvocationKey("sequence"), stages);
+    state.sequence = std::move(plan);
+    state.graph_key = std::move(key);
+  }
+  run_plan(handle, *state.sequence, stream);
 }
 
 }  // namespace flagcv

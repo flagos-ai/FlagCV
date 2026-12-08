@@ -5,61 +5,277 @@
       "name": "flip",
       "source": "common/flip.py",
       "function": "flip_kernel",
-      "plan": "flip"
+      "plan": "flip",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "add",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "subtract",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "multiply",
       "source": "common/pointwise.py",
       "function": "multiply_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "bitwise_and",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "bitwise_not",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "add_masked",
       "source": "common/pointwise.py",
       "function": "masked_pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "subtract_masked",
       "source": "common/pointwise.py",
       "function": "masked_pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "bitwise_and_masked",
       "source": "common/pointwise.py",
       "function": "masked_pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
     },
     {
       "name": "bitwise_not_masked",
       "source": "common/pointwise.py",
       "function": "masked_pointwise_kernel",
-      "plan": "pointwise"
+      "plan": "pointwise",
+      "dependencies": [
+        "common/_row_tiling.py"
+      ]
+    },
+    {
+      "name": "resize",
+      "source": "common/resize.py",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py",
+        "common/_h100_launch_configs.py",
+        "common/_launch_policy.py"
+      ],
+      "function": "resize_half_kernel",
+      "plan": "resize"
+    },
+    {
+      "name": "threshold",
+      "source": "common/threshold.py",
+      "function": "threshold_kernel",
+      "dependencies": [
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
+      ],
+      "plan": "threshold"
+    },
+    {
+      "name": "cvt_color",
+      "source": "common/cvt_color.py",
+      "function": "cvt_color_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
+      ],
+      "plan": "cvt_color"
+    },
+    {
+      "name": "in_range",
+      "source": "common/in_range.py",
+      "function": "in_range_kernel",
+      "dependencies": [
+        "common/_kernel_launch_cache.py"
+      ],
+      "plan": "in_range"
+    },
+    {
+      "name": "copy_make_border",
+      "source": "common/copy_make_border.py",
+      "function": "copy_make_border_kernel",
+      "dependencies": [
+        "common/_kernel_launch_cache.py",
+        "common/_image_sampling.py",
+        "common/_launch_policy.py"
+      ],
+      "plan": "copy_make_border"
+    },
+    {
+      "name": "gaussian_blur",
+      "source": "common/gaussian_blur.py",
+      "function": "gaussian_blur_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
+      ],
+      "plan": "gaussian_blur"
+    },
+    {
+      "name": "warp_affine",
+      "source": "common/warp_affine.py",
+      "function": "cpp_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
+      ],
+      "plan": "warp_affine"
+    },
+    {
+      "name": "warp_perspective",
+      "source": "common/warp_perspective.py",
+      "function": "cpp_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
+      ],
+      "plan": "warp_perspective"
+    },
+    {
+      "name": "remap",
+      "source": "common/remap.py",
+      "function": "cpp_kernel",
+      "dependencies": [
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py",
+        "common/_launch_policy.py"
+      ],
+      "plan": "remap"
+    },
+    {
+      "name": "blob_from_images_with_params",
+      "source": "common/blob_from_images_with_params.py",
+      "function": "cpp_kernel",
+      "dependencies": [
+        "common/resize.py",
+        "common/_image_sampling.py",
+        "common/_kernel_launch_cache.py"
+      ],
+      "plan": "blob_from_images_with_params"
+    },
+    {
+      "name": "contour_init_count",
+      "source": "common/find_contours.py",
+      "function": "contour_init_count",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_boundaries",
+      "source": "common/find_contours.py",
+      "function": "contour_boundaries",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_scan_stage",
+      "source": "common/find_contours.py",
+      "function": "contour_scan_stage",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_pack",
+      "source": "common/find_contours.py",
+      "function": "contour_pack",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_links",
+      "source": "common/find_contours.py",
+      "function": "contour_links",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_jump_min",
+      "source": "common/find_contours.py",
+      "function": "contour_jump_min",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_vertices",
+      "source": "common/find_contours.py",
+      "function": "contour_vertices",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_parents",
+      "source": "common/find_contours.py",
+      "function": "contour_parents",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_prepare_output",
+      "source": "common/find_contours.py",
+      "function": "contour_prepare_output",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_jump_sum",
+      "source": "common/find_contours.py",
+      "function": "contour_jump_sum",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_emit",
+      "source": "common/find_contours.py",
+      "function": "contour_emit",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_siblings",
+      "source": "common/find_contours.py",
+      "function": "contour_siblings",
+      "plan": "contour"
+    },
+    {
+      "name": "contour_finish_hierarchy",
+      "source": "common/find_contours.py",
+      "function": "contour_finish_hierarchy",
+      "plan": "contour"
     }
   ]
 }

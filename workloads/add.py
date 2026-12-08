@@ -1,43 +1,19 @@
-"""Correctness and timing workloads for add."""
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
 
-from helpers.inputs import generate_tensor_input
-from workloads.core import ALIGNED_SMALL, FHD, UHD, VGA
+"""Shared dtype-by-size acceptance workloads for add."""
+
+from ._image_workload_utils import case, case_id, describe, matrix
+from ._image_inputs import make_case_inputs as make_inputs
+
+__all__ = ["OP_NAME", "TIMING_CASES", "case_id", "describe", "make_inputs"]
 
 OP_NAME = "add"
-_TIMING_SHAPES = (ALIGNED_SMALL, VGA, FHD, UHD)
-
-TIMING_CASES = tuple(
-    (shape, dtype, None) for shape in _TIMING_SHAPES for dtype in ("float32", "uint8")
-)
-SATURATION_CASE = ((1, 3), "uint8", ([[250, 1, 255]], [[10, 2, 255]]))
-CORRECTNESS_CASES = (*TIMING_CASES, SATURATION_CASE)
+DTYPES = ("uint8", "uint16", "float16", "float32")
 
 
-def case_id(case):
-    (height, width), dtype, _ = case
-    return f"add::{height}x{width}::{dtype}"
+def profiles(shape, dtype):
+    return (case(OP_NAME, "array", shape, dtype, 1),)
 
 
-def describe(case):
-    shape, dtype, _ = case
-    shapes = dict.fromkeys(("a", "b", "dst"), shape)
-    params = {"channels": 1, "mask": None, "contiguous": True}
-    return dtype, shapes, params
-
-
-def make_inputs(case, device):
-    import torch
-
-    shape, dtype, fixed_inputs = case
-    dtype = getattr(torch, dtype)
-    if fixed_inputs is not None:
-        a, b = (
-            torch.tensor(values, dtype=dtype, device=device) for values in fixed_inputs
-        )
-    else:
-        generator = torch.Generator(device="cpu").manual_seed(0)
-        a, b = (
-            generate_tensor_input(shape, dtype, device, generator)
-            for _ in range(2)
-        )
-    return a, b, torch.empty_like(a)
+TIMING_CASES = matrix(DTYPES, profiles)

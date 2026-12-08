@@ -27,6 +27,10 @@ Handle& currentHandle();
  */
 void launch(Handle& handle, LoweredOp op, Stream stream);
 
+// Replay an ordered sequence through an optional backend graph.
+void launch_sequence(Handle& handle, const std::vector<LoweredOp>& stages,
+                     Stream stream);
+
 /* Preserve the operand ordering used by arithmetic and bitwise lowering. */
 void launch_pointwise(Handle& handle, const GpuMat& src1, const GpuMat& src2,
                       const GpuMat& dst, const GpuMat* mask,
