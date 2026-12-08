@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared shape, depth and mask grid for OpenCV CUDA binary operations."""
 
 from dataclasses import dataclass
