@@ -126,18 +126,14 @@ the [operator inventory](operators.md).
 
 ### Python evaluation
 
-1. Add a CPU reference in `reference/<op>.py` and a correctness test in
-   `tests/test_<op>.py`. Add argument encoding and prepared launches to the
-   [kernel candidate adapter](../helpers/kernel_candidate.py).
-2. Register the [Core workload](../workloads/core.py). See the
-   [input builder](../workloads/add.py) and [benchmark](../benchmark/test_add_benchmark.py).
-   Python benchmarks and Optest recipes share input definitions. C++ cases
-   come from the same Core definition.
-3. For an equivalent native comparator that uses the same stream and a
-   preallocated output, follow the [baseline recipe](../baseline/add.py) and
-   its [correctness preflight](../baseline/__recipe.py). Keep
-   [operator metadata](../conf/operators.yaml), [pytest markers](../pytest.ini)
-   and recipe names aligned. See [baseline collection](benchmark.md#nvidia-baseline-collection-with-optest).
+1. Define dtype, shape and mode cases in `workloads/<op>.py` and explicitly
+   register the operator in [image_cases.py](../workloads/image_cases.py).
+2. Add OpenCV CPU reference dispatch in `reference/opencv/operation.hpp` and
+   performance baseline dispatch in `baseline/opencv/operation.hpp`. Both
+   interfaces share these implementations. Unsupported CUDA workloads select CPU.
+3. Add correctness and benchmark entries under `tests/python/`, `benchmark/python/`,
+   `tests/cpp/` and `benchmark/cpp/`. All four consume the same workload inventory.
+   Extend parameter regressions separately when a boundary needs extra coverage.
 
 The operator's `@pytest.mark.OP` selects its workload and CPU reference.
 `--builtin` uses the production configuration. Use `--override OP:FILE[:FUNCTION]`
@@ -146,8 +142,8 @@ independent reference. Reports include stable case IDs.
 
 ```bash
 python -m pytest benchmark -m add --list-cases --output /tmp/add-cases.json
-python -m pytest tests/test_add.py --device cpu --ref-as-candidate
-python -m pytest tests/test_add.py --override add:/path/to/candidate.py --device cuda:0
+python -m pytest tests/python/test_add.py --device cpu --ref-as-candidate
+python -m pytest tests/python/test_add.py --override add:/path/to/candidate.py --device cuda:0
 python -m pytest benchmark -m add --profile-only --builtin --case-id "$CASE_ID" \
   --profile-warmup 10 --profile-iterations 1
 ```
