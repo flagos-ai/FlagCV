@@ -163,31 +163,32 @@ for the correctness reference. Native speedup is the
 native median latency divided by the FlagCV median latency. A failed native
 comparison leaves the formal speedup empty and records the reason.
 
-### External baselines
+### Legacy FlagOS Event comparisons
 
-For a reproducibility example, load this [archived Optest baseline](https://github.com/qcxl99/optest/blob/ec1eb1330661ca856032717e5afb77ef936655f7/data/op_flagcv_perf_baseline.json)
-with `--base-data`. Each match uses the full case configuration, dtype and timing
-protocol. The raw ratio is NVIDIA baseline latency divided by FlagCV latency.
-For eligible legacy NCU cases, divide that ratio by a measured resource factor, calculated
-as target hardware throughput divided by throughput on the actual NVIDIA
-reference device.
+Load the archived Optest baseline with `--base-data`. Matches use the full
+case configuration, dtype, and timing protocol. The raw ratio is NVIDIA
+baseline Event latency divided by FlagCV Event latency.
+[Archived Optest baseline](https://github.com/qcxl99/optest/blob/ec1eb1330661ca856032717e5afb77ef936655f7/data/op_flagcv_perf_baseline.json)
 
-Use comparable DRAM traffic or verified scalar FP32 compute measurements for the
-same resource on both devices. Keep the measured latency and raw ratio when a
-factor or the evidence for applying it is missing. `--target-profile` can supply
-optional measurements for the target device. See the
-[comparison implementation](../helpers/baseline.py) for matching rules.
-Optest's optional baseline configuration allows the run to continue when the
-external file is absent. The resource factor for Python comparisons does not
-apply to the C++ API benchmark. The 0.90× native and 0.80× equivalent targets
-are reference values.
+For eligible cases, the legacy FlagOS conversion divides the raw Event ratio
+by the measured target-to-reference resource factor and stores the result as
+`compared_speedup`. The existing selector can use it as `formal_speedup` with
+`formal_source=nv_baseline` when a native comparison is unavailable. Export
+this value as **legacy Event-equivalent speedup** for historical compatibility,
+with its timing protocol and resource-factor provenance. Its historical
+reference target is 0.80×.
+[Compatibility implementation](../helpers/baseline.py)
 
-### Device kernel transfer estimates
+Same-device, same-protocol Event speedup is the formal native performance metric.
+Report C++ Device Event and API latency individually. Resource-cost kernel
+estimates and predictions for unmeasured reference cases are diagnostic
+metrics. Evaluate the new resource-cost formulas using profiler kernel
+durations and their matching calibration protocol.
 
-With `--target-profile`, eligible DRAM-bound cases can report a diagnostic
-kernel-duration estimate using measured bandwidth on both devices. See the
-[trace and calibration requirements](../helpers/kernel_diagnostics.py). Formal
-native and external speedups follow their corresponding Event timing protocols.
+The existing `--target-profile` path also provides historical DRAM-based
+kernel diagnostics. Optest is the designated home for shared resource-curve
+interpolation, resource-cost calculation, and offline holdout validation.
+FlagCV will consume the results of that workflow.
 
 ### OpenCV CUDA bridge
 
@@ -239,29 +240,30 @@ region.
 
 Python benchmarks use device Event timing for consistency with Optest. For
 short operators, host-side submission and wrapper overhead may affect the
-measured latency. Cross-platform resource scaling is approximate, particularly
-for short or cache-resident workloads. C++ Event and API latencies are
-reported separately.
+measured latency. C++ Event and API latencies are reported separately.
 
 Report Event-based latency and device kernel duration separately. Event
 latency measures the operation on its stream. Device kernel duration comes
 from profiler GPU activity timestamps for the measured dispatch. Record the
 protocol and input range with the results. Use Event latency for direct
-comparisons under a shared device and protocol. Apply hardware resource
-normalization only to profiler kernel durations.
+comparisons under a shared device and protocol. The resource-cost model
+below applies exclusively to profiler kernel durations.
 
 ## Hardware Resource Normalization
 
 Hardware resource normalization uses calibrated device resource capabilities,
-operator workload characteristics, and measured kernel durations. Use the
-`evicted` protocol and complete measured resource curves for both devices.
+operator workload characteristics, and measured kernel durations. Its scope is
+single-kernel workloads with supported resource characteristics. Multi-stage
+operators require separate validation. Use the `evicted` protocol and
+complete measured resource curves for both devices.
 
 For each legal execution strategy, estimate the maximum of device execution
 latency, effective memory time `Q / B_eff`, and compute pipeline time. Here
 `Q` is the strategy's logical memory traffic and `B_eff` is its effective
-bandwidth at that working set. For each compute operation, divide its logical
-work by the calibrated throughput. Sum those times within each shared
-pipeline and take the maximum across independent pipelines. The resource
+bandwidth at that working set. For each supported compute resource, divide
+the logical work by the throughput calibrated for that instruction or
+instruction mix. Sum those times within each shared pipeline and take the
+maximum across independent pipelines. The resource
 execution cost `M_p(c)` is the smallest estimated cost among the legal
 strategies for case `c` on device `p`.
 
@@ -346,7 +348,7 @@ element width. The current pointwise calibration uses the following probes.
 | --- | --- |
 | Device execution latency | One-element touch kernel. |
 | Effective bandwidth | Separate 1R1W and 2R1W curves for byte and four-byte access. Use a copy for 1R1W and combine both inputs for 2R1W. Divide logical bytes read and written by measured kernel duration. |
-| Effective compute throughput | Register chains for separate FP32 multiply and add, and for INT32 XOR and add. Divide the probe's declared operations by measured kernel duration. |
+| Effective compute throughput | One mixed FP32 multiply/add register-chain probe and one mixed INT32 XOR/add register-chain probe, each counting both operations. Divide the declared operation count by measured kernel duration. |
 
 Include small, cache-resident, near-boundary, and large working sets. The
 current H100 full curves use nominal points of 6 KiB, 64 KiB, 1 MiB, 7 MiB,
@@ -362,3 +364,14 @@ Record device identity, cache boundaries, software and profiler versions,
 probe configuration, source and compiled artifact fingerprints, sampling
 protocol, and round medians. A change to the probe definitions or cache
 preparation requires a new calibration version.
+
+The mixed compute probes calibrate effective throughput for their declared
+instruction mixes and dependency structure. Applying them to a workload
+requires a compatible resource description and workload-class validation.
+Other instruction mixes, precisions, and nonlinear operations require
+appropriate shared calibration and validation.
+
+The H100 calibration report provides the recorded software versions, profiler
+identity, probe launch parameters, source snapshots, and source and compiled
+artifact fingerprints.
+[H100 calibration evidence](https://github.com/qcxl99/optest/blob/48915c6a9a251587fe85c24e95579c6ffc2346fd/docs/resource-calibration/h100-20261208/README.md)
