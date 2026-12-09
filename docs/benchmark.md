@@ -1,5 +1,23 @@
 # Performance Benchmarking
 
+## Performance Contribution Requirements
+
+For new operators and performance-related changes, reuse the existing Core
+workload definitions and benchmark entry points. Cover representative small,
+medium, and large workloads for new operators. For existing operators, benchmark
+the affected execution paths.
+
+Report measured latency, hardware and software environment, and the timing
+protocol. Describe the logical memory traffic, primary computation, and access
+patterns. Include additional execution stages or dispatch variants where
+applicable. Provide device kernel durations when profiling is available and
+include native baseline results when an equivalent implementation is available.
+
+Hardware resource calibration is maintained centrally and reused across
+operators. Contributor submissions can use the existing resource tables.
+Hardware resource collection, detailed performance counters, and cross-platform
+baseline measurements are optional for contributions.
+
 ## Python Benchmarks
 
 Set up the SDK, FlagTree and visible device using the
@@ -150,7 +168,7 @@ comparison leaves the formal speedup empty and records the reason.
 For a reproducibility example, load this [archived Optest baseline](https://github.com/qcxl99/optest/blob/ec1eb1330661ca856032717e5afb77ef936655f7/data/op_flagcv_perf_baseline.json)
 with `--base-data`. Each match uses the full case configuration, dtype and timing
 protocol. The raw ratio is NVIDIA baseline latency divided by FlagCV latency.
-For eligible cases, divide that ratio by a measured resource factor, calculated
+For eligible legacy NCU cases, divide that ratio by a measured resource factor, calculated
 as target hardware throughput divided by throughput on the actual NVIDIA
 reference device.
 
@@ -224,3 +242,123 @@ short operators, host-side submission and wrapper overhead may affect the
 measured latency. Cross-platform resource scaling is approximate, particularly
 for short or cache-resident workloads. C++ Event and API latencies are
 reported separately.
+
+Report Event-based latency and device kernel duration separately. Event
+latency measures the operation on its stream. Device kernel duration comes
+from profiler GPU activity timestamps for the measured dispatch. Record the
+protocol and input range with the results. Use Event latency for direct
+comparisons under a shared device and protocol. Apply hardware resource
+normalization only to profiler kernel durations.
+
+## Hardware Resource Normalization
+
+Hardware resource normalization uses calibrated device resource capabilities,
+operator workload characteristics, and measured kernel durations. Use the
+`evicted` protocol and complete measured resource curves for both devices.
+
+For each legal execution strategy, estimate the maximum of device execution
+latency, effective memory time `Q / B_eff`, and compute pipeline time. Here
+`Q` is the strategy's logical memory traffic and `B_eff` is its effective
+bandwidth at that working set. For each compute operation, divide its logical
+work by the calibrated throughput. Sum those times within each shared
+pipeline and take the maximum across independent pipelines. The resource
+execution cost `M_p(c)` is the smallest estimated cost among the legal
+strategies for case `c` on device `p`.
+
+For NVIDIA reference device `N` and target device `X`, the time scaling
+factor is `R = M_X / M_N`. Let `K_X` be the measured target candidate
+kernel duration and `K_N` the optional compatible NVIDIA GPU baseline
+duration.
+
+| Metric | Formula |
+| --- | --- |
+| NVIDIA-equivalent candidate duration | `K_X / R` |
+| Empirical resource efficiency | `M_X / K_X` |
+| Equivalent reference duration on the target device | `K_N × R` |
+| Equivalent speedup with a compatible NVIDIA GPU baseline | `K_N × R / K_X` |
+
+These estimates are diagnostic until validated for the workload class and
+measurement protocol. Missing or unsupported resources leave the normalization
+result empty with a reason. The report can provide a sensitivity range based
+on the observed resource rounds. A round spread above the resource table's
+threshold leaves the point estimate empty. Empirical resource efficiency can
+exceed 1 when the candidate runs faster than the calibrated resource estimate.
+
+### Reference Estimates for Unmeasured Cases
+
+Given a measured reference kernel duration `K_N_ref(c0)` for case `c0` on
+device `N`, estimate the reference duration for case `c` on device `X` as
+`K_hat_X_ref(c) = K_N_ref(c0) × M_X(c) / M_N(c0)`. This assumes the
+reference implementation's empirical resource efficiency transfers from
+`c0` to `c`. Use `X = N` for a same-device estimate.
+
+For an unmeasured shape, use reference cases with the same algorithm, dtype,
+execution mechanism, and cache region. Include parameters that affect dispatch,
+such as interpolation mode or scale, and match the execution stages. For a
+single reference point, select the closest logical working set on a log
+scale within the group. With multiple reference points, take the median
+of `M_N(ci) / K_N_ref(ci)` across the group and divide `M_X(c)` by that
+median. The estimated speedup uses the estimated reference duration divided by
+the measured target candidate kernel duration.
+
+For offline validation of shape estimates, hold out the measured baseline of
+each target case in turn. To test a reference from a different operator, hold out every
+baseline for the target operator and select the reference operator by its
+workload and execution characteristics. Repeat the comparison with
+same-shape reference points excluded to test simultaneous transfer across
+operator and shape. Use only the remaining baseline timings for estimation.
+Compare the estimated and held-out kernel durations under the same timing
+protocol. Report coverage, median and P90 absolute relative error, and the
+fraction within ±20% of the measured duration.
+
+Without a native GPU baseline, the candidate's measured kernel duration and
+the two resource costs suffice to report NVIDIA-equivalent candidate duration
+and empirical resource efficiency. When the candidate runs on the reference
+device, its NVIDIA-equivalent duration equals its measured duration.
+
+### Evicted Kernel Protocol
+
+Use `flagcv-profiler-kernel-cache-prep/1` with `cache=evicted` for resource
+probes, candidate measurements, and any NVIDIA GPU measurements paired with
+them. Pin the device and use one explicit stream. Validate outputs, compile
+the kernel, and allocate input, output, and eviction buffers before sampling.
+Before each sample, copy 256 MiB between preallocated eviction buffers on the
+same stream and wait for the copy to finish. Measure one compute kernel using
+its profiler GPU start and end timestamps. Check that each window contains
+one kernel on the intended device and stream. Keep cache preparation, launches
+on the host, and synchronization outside the measured duration. The copy
+defines the cache preparation procedure. Actual cache residency may vary.
+
+Run three independent processes with five samples per point or case in each
+process. Use the median of the five durations for the round and the median of
+the three round medians for the reported duration. Retain the round medians
+and raw traces. Historical `reused` runs have their own curves and remain
+available for diagnostic reports.
+
+### Central Resource Calibration
+
+Maintain the calibration in Optest's versioned `flagcv_resource_envelopes`
+section of `hardware_specs.json`. Use fixed probe source and launch definitions
+across devices. Collect a complete curve for each supported access pattern and
+element width. The current pointwise calibration uses the following probes.
+
+| Resource | Measurement |
+| --- | --- |
+| Device execution latency | One-element touch kernel. |
+| Effective bandwidth | Separate 1R1W and 2R1W curves for byte and four-byte access. Use a copy for 1R1W and combine both inputs for 2R1W. Divide logical bytes read and written by measured kernel duration. |
+| Effective compute throughput | Register chains for separate FP32 multiply and add, and for INT32 XOR and add. Divide the probe's declared operations by measured kernel duration. |
+
+Include small, cache-resident, near-boundary, and large working sets. The
+current H100 full curves use nominal points of 6 KiB, 64 KiB, 1 MiB, 7 MiB,
+9 MiB, 48 MiB, 52 MiB, and 192 MiB for each access pattern. Round the element
+count down to the probe's 512-element block size and record the actual logical
+working set across all input and output buffers. For other devices, retain
+measured anchors around the relevant cache boundaries. Interpolate bandwidth
+in log space between measured points in the same region. Leave a result empty
+when it would require extrapolation or interpolation across an unmeasured
+cache boundary.
+
+Record device identity, cache boundaries, software and profiler versions,
+probe configuration, source and compiled artifact fingerprints, sampling
+protocol, and round medians. A change to the probe definitions or cache
+preparation requires a new calibration version.
