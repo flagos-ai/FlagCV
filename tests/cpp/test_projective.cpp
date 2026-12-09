@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
                   {1, 0, 0, 0, 1, 0, 0, 0, 1}, 8388481, 1);
     });
   }
-  if (!smoke && !fp32_edges) {
+  if (!fp32_edges) {
     test("invalid map, output and matrix contracts", [&] {
       Image src(5, 7, CV_8UC1), dst(5, 7, CV_8UC1), f1(5, 7, CV_32FC1),
             f2(5, 7, CV_32FC2), fixed(5, 7, CV_16SC2), fraction(5, 7, CV_16UC1),

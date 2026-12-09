@@ -150,6 +150,15 @@ border_threshold and spatial_filters targets. Projective covers both
 warpPerspective and remap. Border/threshold and spatial tests each cover
 both operators in the family.
 
+Core Python geometry tests use 48 regular cases covering the interpolation
+and border pairs in both operators, plus directed regressions. CTest uses
+the C++ projective smoke matrix and keeps the public API contract checks.
+For Comprehensive validation, configure with
+`-DFLAGCV_TEST_COMPREHENSIVE=ON` or pass `--comprehensive` to
+`tools/check_merge.py` to run the full C++ projective matrix. Use the
+[benchmark diagnostics](benchmark.md#prepared-imgproc) when compiler or
+profiler evidence is needed.
+
 Use OpenCV 5.0.0 with an SSE3 baseline, empty CPU_DISPATCH and IPP disabled
 for the directed geometry and filter oracles. Different CPU dispatch paths
 can change sampling ties and accumulation order.

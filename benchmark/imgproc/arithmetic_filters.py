@@ -14,14 +14,12 @@ import cv2
 import live_support as live
 import numpy as np
 import torch
-import triton.testing
 from flagcv_codegen.triton_build import load_jit_function
 
 from helpers import border_threshold as point
 from helpers.benchmark_protocol import PROFILES
 from helpers.tolerance import array_matches
 
-run = Path(__file__).resolve().parent
 data = Path(os.environ["FLAGCV_DATA_DIR"]).resolve()
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--matrix", required=True, type=Path)
@@ -29,10 +27,6 @@ parser.add_argument("--profile", choices=PROFILES, default="default")
 options = parser.parse_args()
 protocol = PROFILES[options.profile]
 
-registry = {
-    x["name"]: x
-    for x in json.loads((data / "kernels/registry.json").read_text())["kernels"]
-}
 depths = (
     np.uint8,
     np.int8,
@@ -86,108 +80,55 @@ def image(host, x=2, y=1):
     return target, view
 
 
-def evaluate_grid(plan, params):
-    grid = []
-    for item in plan:
-        if isinstance(item, int):
-            grid.append(item)
-            continue
-        size = 1
-        for name, block in zip(
-            item["product"], item.get("factor_blocks", [1] * len(item["product"]))
-        ):
-            size *= triton.cdiv(params[name], block)
-        grid.append(min(triton.cdiv(size, item["block"]), item.get("limit", 2**63)))
-    return grid
-
-
-def point_plan(call, large_u8_otsu):
-    # The existing helpers own OpenCV-compatible scalar encoding and arguments.
-    # Capture those arguments once, then let the installed provider plan each launch.
+def point_plan(launches, *, large_u8_otsu=False):
+    depth_names = {
+        torch.uint8: "8U",
+        torch.int8: "8S",
+        torch.uint16: "16U",
+        torch.int16: "16S",
+        torch.int32: "32S",
+        torch.float16: "16F",
+        torch.float32: "32F",
+        torch.float64: "64F",
+    }
     planned = []
-    names = (
-        "copy_make_border",
-        "threshold_clear",
-        "threshold_histogram",
-        "threshold_select",
-        "threshold_apply",
-    )
-    originals = {name: getattr(point, name) for name in names}
+    for kernel, _, args, options in launches:
+        name = kernel.__name__
+        if name == "threshold_histogram" and large_u8_otsu:
+            name = "threshold_histogram_u8_large"
 
-    class CaptureKernel:
-        def __init__(self, name, fn):
-            self.name, self.fn = name, fn
-            if name == "threshold_histogram" and large_u8_otsu:
-                self.name = "threshold_histogram_u8_large"
-                spec = registry[self.name]
-                self.fn = loader(
-                    str(data / "kernels" / spec["source"]), spec["function"]
+        params = dict(zip(kernel.arg_names, args))
+        params.update(options)
+        values, images = [], []
+        for index, param in enumerate(kernel.arg_names):
+            if param not in params:
+                continue
+            value = params[param]
+            if isinstance(value, torch.Tensor):
+                images.append(
+                    dict(
+                        name=param.removesuffix("_ptr"),
+                        depth=depth_names[value.dtype],
+                        channels=value.shape[2] if value.ndim == 3 else 1,
+                        aligned16=value.data_ptr() % 16 == 0,
+                    )
                 )
-
-        def __getitem__(self, _helper_grid):
-            def capture(*args, **kwargs):
-                params = dict(zip(self.fn.arg_names, args))
-                params.update(kwargs)
-                depths = {
-                    torch.uint8: "8U",
-                    torch.int8: "8S",
-                    torch.uint16: "16U",
-                    torch.int16: "16S",
-                    torch.int32: "32S",
-                    torch.float16: "16F",
-                    torch.float32: "32F",
-                    torch.float64: "64F",
-                }
-                args_and_constants = {
-                    name: params[name] for name in self.fn.arg_names if name in params
-                }
-                values, images = [], []
-                for index, (name, value) in enumerate(args_and_constants.items()):
-                    if isinstance(value, torch.Tensor):
-                        images.append(
-                            dict(
-                                name=name.removesuffix("_ptr"),
-                                depth=depths[value.dtype],
-                                channels=value.shape[2] if value.ndim == 3 else 1,
-                                aligned16=(value.data_ptr() % 16 == 0),
-                            )
-                        )
-                    elif isinstance(value, (int, np.integer)):
-                        values.append(
-                            dict(
-                                name=name,
-                                value=int(value),
-                                type=(
-                                    "constexpr"
-                                    if index in self.fn.constexprs
-                                    else "i32"
-                                ),
-                            )
-                        )
-                request = live.request(self.name, values, images)
-                tune, warps, grid_spec = live.plan(request)
-                grid = evaluate_grid(grid_spec, params)
-                options = {**kwargs, **tune, "num_warps": warps, "num_stages": 1}
-                if self.name == "threshold_select":
-                    options["enable_fp_fusion"] = False
-                planned.append(
-                    (
-                        self.fn[tuple(grid)],
-                        args,
-                        options,
-                        dict(grid=grid, tile=tune, source=request["source"]),
+            elif isinstance(value, (int, np.integer)):
+                values.append(
+                    dict(
+                        name=param,
+                        value=int(value),
+                        type="constexpr" if index in kernel.constexprs else "i32",
                     )
                 )
 
-            return capture
-
-    try:
-        for name, fn in originals.items():
-            setattr(point, name, CaptureKernel(name, fn))
-        call()
-    finally:
-        for name, fn in originals.items():
-            setattr(point, name, fn)
+        request = live.request(name, values, images)
+        tune, warps, grid_spec = live.plan(request)
+        grid = live.evaluate_grid(grid_spec, params)
+        options = {**options, **tune, "num_warps": warps}
+        installed = loader(request["source"], request["function"])
+        metadata = dict(grid=grid, tile=tune, source=request["source"])
+        planned.append((installed[tuple(grid)], args, options, metadata))
 
     def launch():
         return [(run(*args, **opts), plan) for run, args, opts, plan in planned]
@@ -259,7 +200,7 @@ def spatial_call(
         path = Path(request["source"])
         tile, warps, plan = live.plan(request)
         params = {x["name"]: x["value"] for x in request["params"]}
-        grid = evaluate_grid(plan, params)
+        grid = live.evaluate_grid(plan, params)
         launch = loader(str(path), request["function"])[tuple(grid)]
         arguments = {
             img["name"] + "_ptr": pointers[img["address"]] for img in request["images"]
@@ -339,7 +280,9 @@ def run_case(identifier):
     native_target, _ = image(initial, 1, 3)
     native_output = None if live.HIP or live.VERIFY_ONLY else wrap(native_target, depth)
     if operation == "copy":
-        candidate = point.border_call(source, target, pad, mode, value, dtype)
+        candidate = point_plan(
+            point.border_launches(source, target, pad, mode, value, dtype)
+        )
 
         def native():
             return None, cv2.cuda.copyMakeBorder(
@@ -354,7 +297,7 @@ def run_case(identifier):
             if automatic
             else None
         )
-        candidate, host_cutoff = point.threshold_call(
+        launches, host_cutoff = point.threshold_launches(
             source,
             target,
             cutoff,
@@ -363,6 +306,13 @@ def run_case(identifier):
             dtype,
             work=device_scalar,
             auto=automatic or None,
+        )
+
+        candidate = point_plan(
+            launches,
+            large_u8_otsu=(
+                depth == 0 and automatic == cv2.THRESH_OTSU and h * w >= 1920 * 1080
+            ),
         )
 
         def native():
@@ -393,11 +343,6 @@ def run_case(identifier):
                     )
             return None, native_plan.apply(native_source, native_output, native_stream)
 
-    if operation in ("copy", "threshold"):
-        candidate = point_plan(
-            candidate,
-            depth == 0 and automatic == cv2.THRESH_OTSU and h * w >= 1920 * 1080,
-        )
     compiled = candidate()
     launch = [
         dict(

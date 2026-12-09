@@ -129,6 +129,10 @@ from `acceptance.json`. Use `--diagnostics` to record compiler requests and
 code-object metadata. Historical first-family fixtures can be replayed with
 `--case-manifest`.
 
+Use `--warmup`, `--iter`, and `--benchmark-samples` to override Python
+timing. C++ reports its own Device Event and API measurements under the C++
+timing protocol.
+
 ### Optest evaluation of installed Imgproc
 
 Set `FLAGCV_IMGPROC_PREFIX` to the relocated prefix and, on HIP, set
@@ -140,6 +144,10 @@ representative cases from the installed manifest:
 python -m pytest tests -m cvtColor --builtin --ref cpu
 python -m pytest benchmark -m cvtColor --builtin --record json --output /tmp/color.json
 ```
+
+Use `--list-cases` to discover available case IDs from the workload manifest
+and repeat `--case-id` to select an explicit subset. The same Python timing
+overrides work through pytest and Optest.
 
 Pick the installed operators explicitly in Optest or include the beta stage.
 These evaluations report same-device speedup when a native comparator is

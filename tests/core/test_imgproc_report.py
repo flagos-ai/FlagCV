@@ -4,10 +4,13 @@
 """Check timing admission for installed Imgproc reports."""
 
 import json
+import sys
 
 import pytest
 
+from benchmark import imgproc_live
 from benchmark.imgproc_live import cpp_samples, hip_cpp_samples, python_samples
+from workloads.imgproc import benchmark_cases
 
 
 @pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf"), None])
@@ -27,6 +30,9 @@ def test_python_candidate_only_and_verify_only():
     row = dict(id="case", classification="CANDIDATE_ONLY", launch={"kernel": "fixture"},
                event_us={"flagcv": 2}, pairs=[{"flagcv": 2} for _ in range(3)])
     python_samples("case", json.dumps(row), "default", False)
+    assert python_samples("case", json.dumps(row), "default", False, samples=3) == row
+    with pytest.raises(ValueError, match="missing installed Python timing samples"):
+        python_samples("case", json.dumps(row), "default", False, samples=2)
     row["pairs"][0]["flagcv_window"] = {"raw_us": [2, 0, 3]}
     with pytest.raises(ValueError, match="invalid measured latency"):
         python_samples("case", json.dumps(row), "default", False)
@@ -57,3 +63,47 @@ def test_cpp_hip_allows_host_only_wall_timings():
     }
     with pytest.raises(ValueError, match="invalid measured latency"):
         hip_cpp_samples("case", samples + "\nHIPPERF,case,repeat,0,25,100,3,nan", "default")
+
+
+def test_live_timing_overrides_use_shared_protocol(monkeypatch):
+    monkeypatch.setattr(sys, "argv", [
+        "imgproc_live.py",
+        "--prefix", "/tmp/prefix",
+        "--case", "resize-0000",
+        "--warmup", "7",
+        "--iter", "13",
+        "--benchmark-samples", "2",
+        "--output", "/tmp/report.json",
+    ])
+    received = {}
+    monkeypatch.setattr(imgproc_live, "run_live", lambda *args, **kwargs: received.update(kwargs))
+    imgproc_live.main()
+    assert (received["warmup"], received["measurement"], received["samples"]) == (7, 13, 2)
+
+
+def test_imgproc_case_list_comes_from_shared_manifest():
+    cases = benchmark_cases("warpPerspective")
+    assert cases
+    assert all(row["config"]["op_name"] == "warpPerspective" for row in cases)
+    assert all(row["case_id"].startswith("perspective-") for row in cases)
+
+
+def test_shared_event_measurement_and_protocol(monkeypatch):
+    from helpers.benchmark_protocol import (
+        PROFILES, event_protocol, measure_event_ms,
+    )
+
+    profile = PROFILES["default"]
+    assert event_protocol(profile, profile.warmup_ms, 100) == profile.name
+    assert event_protocol(profile, 7, 13) == (
+        "triton-do-bench-no-graph-7ms-warmup-13ms-median"
+    )
+
+    def do_bench(call, *, warmup, rep, return_mode):
+        assert (warmup, rep, return_mode) == (7, 13, "median")
+        call()
+        return 2.5
+
+    testing = pytest.importorskip("triton.testing")
+    monkeypatch.setattr(testing, "do_bench", do_bench)
+    assert measure_event_ms(lambda: None, 7, 13) == 2.5

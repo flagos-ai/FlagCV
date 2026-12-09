@@ -14,7 +14,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES  # noqa: E402
+from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES, measure_event_ms  # noqa: E402
 from helpers.border_threshold import (  # noqa: E402
     BORDERS,
     THRESHOLDS,
@@ -156,8 +156,6 @@ def checks(device, operator=None):
 
 
 def time_profiles(device, name, operator):
-    from triton.testing import do_bench
-
     protocol = PROFILES[name]
     rows = []
     for h, w in ((64, 127), (1080, 1920), (2160, 3840)):
@@ -177,12 +175,7 @@ def time_profiles(device, name, operator):
             if operator and name_op != operator:
                 continue
             samples = [
-                do_bench(
-                    call,
-                    warmup=protocol.warmup_ms,
-                    rep=MEASUREMENT_MS,
-                    return_mode="median",
-                )
+                measure_event_ms(call, protocol.warmup_ms, MEASUREMENT_MS)
                 for _ in range(protocol.samples)
             ]
             reduce = mean if name == "default" else median

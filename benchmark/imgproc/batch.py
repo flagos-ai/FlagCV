@@ -12,7 +12,6 @@ import cv2
 import live_support as live
 import numpy as np
 import torch
-import triton.testing
 from flagcv_codegen.triton_build import load_jit_function
 
 from helpers.benchmark_protocol import PROFILES
@@ -103,17 +102,7 @@ def run_case(row):
         req = json.loads(raw)
         tune, warps, dimensions = live.plan(req)
         params = {x["name"]: x["value"] for x in req["params"]}
-        grid = []
-        for d in dimensions:
-            if isinstance(d, int):
-                grid.append(d)
-            else:
-                value = 1
-                for k, g in zip(
-                    d["product"], d.get("factor_blocks", [1] * len(d["product"]))
-                ):
-                    value *= triton.cdiv(params[k], g)
-                grid.append(min(triton.cdiv(value, d["block"]), d.get("limit", 2**63)))
+        grid = live.evaluate_grid(dimensions, params)
         kw = {"src_ptr": source, "dst_ptr": dest}
         for p in req["images"][2:]:
             off = p["address"] - addr

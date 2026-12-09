@@ -7,9 +7,11 @@ from statistics import median
 
 import pytest
 
-from conftest import emit
+from conftest import emit, emit_case_list
 from helpers.baseline import comparison, external_result, read_json, summarize
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES, STATEFUL_PROTOCOL
+from helpers.benchmark_protocol import (
+    MEASUREMENT_MS, PROFILES, STATEFUL_PROTOCOL, event_protocol, measure_event_ms,
+)
 from helpers.launch_boundary import CURRENT_STREAM_OUT
 from workloads.core import python_cases
 
@@ -22,11 +24,8 @@ def _measure_ms(candidate, args, *, warmup_ms=PROFILES["default"].warmup_ms,
     if device.type == "cpu":
         pytest.fail("Device timing requires an accelerator")
 
-    from triton.testing import do_bench
-
     with torch.get_device_module(device).device(device):
-        return do_bench(lambda: candidate(*args), warmup=warmup_ms,
-                        rep=measurement_ms, return_mode="median")
+        return measure_event_ms(lambda: candidate(*args), warmup_ms, measurement_ms)
 
 
 def _profile(config, case_id, candidate, build):
@@ -202,11 +201,7 @@ def _time_case(config, op_name, candidate, args, row):
     warmup = profile.warmup_ms if warmup is None else warmup
     measurement = config.getoption("iter") or MEASUREMENT_MS
     mutated = _mutated_inputs(op_name, args)
-    protocol = profile.name
-    if mutated:
-        protocol = STATEFUL_PROTOCOL
-    elif warmup != profile.warmup_ms or measurement != MEASUREMENT_MS:
-        protocol = f"triton-do-bench-no-graph-{warmup}ms-warmup-{measurement}ms-median"
+    protocol = STATEFUL_PROTOCOL if mutated else event_protocol(profile, warmup, measurement)
     native_mode = config.getoption("baseline")
     vendor = getattr(getattr(config, "_flagcv_runtime", None), "vendor", "cpu")
     baseline, baseline_args = None, None
@@ -321,20 +316,7 @@ def run(request, config, *, op_name, make_inputs):
     rows = [row for _, row in inventory]
     state = config._evaluation
     if config.getoption("list_cases"):
-        emit(
-            config,
-            {
-                "schema_version": "flaggems.benchmark-case-list/v2",
-                "benchmarks": [
-                    {
-                        "op_name": op_name,
-                        "level": "core",
-                        "phase": "timing",
-                        "cases": rows,
-                    }
-                ],
-            },
-        )
+        emit_case_list(config, op_name, rows)
         return
 
     selected = getattr(config, "_flagcv_selected_cases", set())

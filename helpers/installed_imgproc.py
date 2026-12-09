@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from helpers.baseline import comparison
+from helpers.benchmark_protocol import PROFILES
 from workloads.imgproc import representative_cases
 
 
@@ -36,6 +37,7 @@ def run_installed(request, tmp_path, case_ids, *, verify_only):
         raise ValueError("expected one installed Imgproc benchmark package")
     data = manifests[0].parents[2]
     report = tmp_path / "imgproc.json"
+    profile = request.config.getoption("benchmark_profile")
     command = [
         sys.executable,
         str(data / "benchmark" / "imgproc_live.py"),
@@ -44,10 +46,17 @@ def run_installed(request, tmp_path, case_ids, *, verify_only):
         "--output",
         str(report),
         "--profile",
-        request.config.getoption("benchmark_profile"),
+        profile,
     ]
     if verify_only:
         command.append("--verify-only")
+    else:
+        for option in ("warmup", "iter"):
+            if (value := request.config.getoption(f"--{option}")) is not None:
+                command.extend((f"--{option}", str(value)))
+        samples = request.config.getoption("benchmark_samples")
+        if samples != PROFILES[profile].samples:
+            command.extend(("--benchmark-samples", str(samples)))
     if device_uuid := os.environ.get("FLAGCV_IMGPROC_DEVICE_UUID"):
         command.extend(("--device-uuid", device_uuid))
     for case_id in case_ids:
@@ -75,6 +84,7 @@ def benchmark_details(operator, report):
         baseline = times.get(
             "baseline", times.get("opencv_cuda", result.get("opencv_cuda_us"))
         )
+        rounds = result.get("pairs") or result.get("samples")
         comparable = result["classification"] == "COMPARABLE"
         speedup = result["ratio"] if comparable else None
         native_status = {
@@ -88,9 +98,11 @@ def benchmark_details(operator, report):
                 "shape_detail": row["case"],
                 "config": {"op_name": operator, "fixture": row["fixture"]["data"]},
                 "latency": times["flagcv"] / 1000,
+                "latency_samples_ms": [sample["flagcv"] / 1000 for sample in rounds],
                 "latency_base": baseline / 1000 if comparable else None,
                 "speedup": speedup,
                 "timing_protocol": report["python_timing_protocol"],
+                "timing_parameters": report.get("python_timing"),
                 "native_status": native_status,
                 "native_reason": None if comparable else result["classification"],
                 **comparison(

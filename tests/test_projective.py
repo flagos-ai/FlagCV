@@ -32,19 +32,22 @@ def device_geometry():
     return kernel_module()
 
 
-def matrix_cases():
-    for depth in ("uint8", "uint16", "float32"):
-        for channels in (1, 3, 4):
-            for inter in range(4):
-                for border in range(6):
-                    for flag in (False, True):
-                        yield depth, channels, inter, border, flag, -1
-                        for layout in range(5 if inter == 0 else 4):
-                            yield depth, channels, inter, border, flag, layout
+def representative_cases():
+    depths = ("uint8", "uint16", "float32")
+    channels = (1, 3, 4)
+    for inter in range(4):
+        layouts = 5 if inter == 0 else 4
+        for border in range(6):
+            # Cover every interpolation/border pair and rotate the other axes.
+            depth = depths[(border + inter) % len(depths)]
+            count = channels[(border + border // len(depths) + inter) % len(channels)]
+            flag = bool(border % 2)
+            yield depth, count, inter, border, flag, -1
+            yield depth, count, inter, border, not flag, border % layouts
 
 
 @pytest.mark.parametrize(
-    "depth,channels,inter,border,flag,layout", list(matrix_cases())
+    "depth,channels,inter,border,flag,layout", list(representative_cases())
 )
 def test_geometry(device_geometry, depth, channels, inter, border, flag, layout):
     import numpy as np

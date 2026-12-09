@@ -14,7 +14,7 @@ from statistics import median
 from time import perf_counter
 from uuid import UUID
 
-from helpers.benchmark_protocol import MEASUREMENT_MS
+from helpers.benchmark_protocol import MEASUREMENT_MS, measure_event_ms
 
 DATA = Path(os.environ["FLAGCV_DATA_DIR"]).resolve()
 BACKEND = os.environ.get("FLAGCV_IMGP_BACKEND", "nvidia")
@@ -132,6 +132,23 @@ def plan(request):
     return plan_provider()[0].kernel_config(request)
 
 
+def evaluate_grid(plan, params):
+    from triton import cdiv
+
+    grid = []
+    for item in plan:
+        if isinstance(item, int):
+            grid.append(item)
+            continue
+        size = 1
+        for name, block in zip(
+            item["product"], item.get("factor_blocks", [1] * len(item["product"])), strict=True
+        ):
+            size *= cdiv(params[name], block)
+        grid.append(min(cdiv(size, item["block"]), item.get("limit", 2**63)))
+    return grid
+
+
 def request(kernel, params, images):
     platform = DATA / "backends" / BACKEND / "kernels"
     common = DATA / "kernels"
@@ -198,22 +215,19 @@ def matching_output_roi(candidate, backing):
 def measure(calls, profile):
     """The HIP event path reuses warm buffers. Existing NV uses Triton do_bench."""
     import torch
-    import triton.testing
 
     if VERIFY_ONLY:
         raise RuntimeError("verify-only cannot sample")
+    warmup, measurement, samples = json.loads(
+        os.environ.get("FLAGCV_IMGP_PYTHON_TIMING", "null")
+    ) or (profile.warmup_ms, MEASUREMENT_MS, profile.samples)
     pairs = []
-    for i in range(profile.samples):
+    for i in range(samples):
         order = calls if i % 2 == 0 else calls[::-1]
         pair = {"order": [name for name, _ in order]}
         for name, fn in order:
             if not HIP:
-                pair[name] = 1000 * triton.testing.do_bench(
-                    fn,
-                    warmup=profile.warmup_ms,
-                    rep=MEASUREMENT_MS,
-                    return_mode="median",
-                )
+                pair[name] = 1000 * measure_event_ms(fn, warmup, measurement)
                 continue
             stream = torch.cuda.current_stream()
             events = [
@@ -224,7 +238,7 @@ def measure(calls, profile):
                 for _ in range(16)
             ]
             start = perf_counter()
-            while (perf_counter() - start) * 1000 < profile.warmup_ms:
+            while (perf_counter() - start) * 1000 < warmup:
                 for _ in events:
                     fn()
                 stream.synchronize()
@@ -233,7 +247,7 @@ def measure(calls, profile):
             raw = []
             batches = []
             group = len(events)
-            while (perf_counter() - start) * 1000 < MEASUREMENT_MS:
+            while not raw or (perf_counter() - start) * 1000 < measurement:
                 batch_start = perf_counter()
                 for begin, end in events[:group]:
                     begin.record(stream)
@@ -242,7 +256,7 @@ def measure(calls, profile):
                 stream.synchronize()
                 raw.extend(1000 * a.elapsed_time(b) for a, b in events[:group])
                 batches.append(group)
-                remaining = MEASUREMENT_MS - (perf_counter() - start) * 1000
+                remaining = measurement - (perf_counter() - start) * 1000
                 cost = max((perf_counter() - batch_start) * 1000 / group, 0.001)
                 group = max(1, min(len(events), int(remaining / cost)))
             pair[name] = median(raw)

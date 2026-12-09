@@ -52,6 +52,8 @@ def validate(args):
         if backend:
             flags += [f"-DFLAGCV_TEST_{vendor}=ON", f"-DFLAGCV_TEST_{vendor}_DEVICES={args.devices}",
                       f"-DOpenCV_DIR={args.opencv_dir.resolve()}", "-DFLAGCV_BUILD_BENCHMARKS=ON"]
+        if args.comprehensive:
+            flags.append("-DFLAGCV_TEST_COMPREHENSIVE=ON")
         if args.prepared_imgproc:
             flags.append(f"-DFLAGCV_BENCHMARK_IMGPROC_BACKEND={backend}")
         sdk_flags = [f"-Dhip_DIR={args.hip_dir.resolve()}"] if args.hip_dir else []
@@ -158,6 +160,8 @@ def main():
     parser.add_argument("--device-uuid", help="physical GPU UUID for installed Imgproc validation")
     parser.add_argument("--devices", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--comprehensive", action="store_true",
+                        help="run the complete C++ projective matrix")
     args = parser.parse_args()
     if args.profile != "host" and args.opencv_dir is None:
         parser.error("GPU profiles require --opencv-dir")

@@ -4,6 +4,16 @@ Add the public C++ entry point, lowering, kernel registry entry and compile
 plan in that order. Python evaluation uses the same kernel, registry and plan.
 See [Architecture](architecture.md#compile-and-launch-path) for dispatch and caching.
 
+- Reuse the existing runtime, registry, provider, workload, and benchmark
+  entry points. Keep implementation-specific profiling in diagnostics.
+- Add production variants for documented semantics or measured performance
+  gains. Prefer layout, alignment, and resource conditions to exact shapes.
+- Use Core cases for representative coverage and targeted regression tests
+  for distinct behavior. Keep exhaustive matrices in Comprehensive validation.
+- Match documented reference semantics and exact integer results where
+  required. Use an independent mathematical oracle to investigate
+  reference-library rounding differences before adding a special path.
+
 ## 1. Declare the C++ API
 
 Declare the entry point in the relevant public header under `include/flagcv/`

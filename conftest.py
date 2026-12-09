@@ -12,6 +12,7 @@ from helpers.benchmark_protocol import PROFILES
 from reference import get_reference
 from runtime import resolve_device
 from workloads.core import python_cases
+from workloads.imgproc import benchmark_cases as installed_benchmark_cases
 from workloads.imgproc import representative_cases
 
 _ROOT = Path(__file__).resolve().parent
@@ -548,6 +549,16 @@ def emit(config, data):
     payload.update({key: value for key, value in data.items() if key != "benchmarks"})
 
 
+def emit_case_list(config, operator, rows):
+    emit(config, {
+        "schema_version": "flaggems.benchmark-case-list/v2",
+        "benchmarks": [{
+            "op_name": operator, "level": config.getoption("level"),
+            "phase": "timing", "cases": rows,
+        }],
+    })
+
+
 def pytest_collection_modifyitems(config, items):
     marks = config.getoption("collect_marks")
     if marks:
@@ -572,6 +583,18 @@ def pytest_collection_modifyitems(config, items):
         canonical_ids = set()
         for item in selected:
             op = _test_operator(item)
+            if (
+                op is not None
+                and getattr(item, "originalname", None) == "test_installed_imgproc_benchmark"
+            ):
+                matching = case_ids & {row["case_id"] for row in installed_benchmark_cases(op)}
+                if matching and config.getoption("profile_only"):
+                    raise pytest.UsageError("Installed Imgproc cases do not support --profile-only")
+                if matching:
+                    found.update(matching)
+                    canonical_ids.update(matching)
+                    selected_cases.append(item)
+                continue
             if op is None or item.name != f"test_{op}_benchmark":
                 continue
             matched = False

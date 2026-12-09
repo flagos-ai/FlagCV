@@ -4,6 +4,7 @@
 """Select representative installed Imgproc workloads for operator evaluation."""
 
 import json
+from functools import lru_cache
 from pathlib import Path
 
 _MANIFEST = Path(__file__).with_suffix(".json")
@@ -14,6 +15,11 @@ _FILTERS = {
     "gauss": "GaussianBlur",
     "filter": "filter2D",
 }
+
+
+@lru_cache(maxsize=1)
+def _manifest():
+    return json.loads(_MANIFEST.read_text())
 
 
 def operator_for(case):
@@ -27,8 +33,16 @@ def operator_for(case):
     return _FILTERS[data.split("-", 1)[0]]
 
 
+def benchmark_cases(operator):
+    return [
+        {"case_id": case["id"], "config": {"op_name": operator, "fixture": case["data"]}}
+        for case in _manifest()["cases"]
+        if operator_for(case) == operator
+    ]
+
+
 def representative_cases():
-    manifest = json.loads(_MANIFEST.read_text())
+    manifest = _manifest()
     by_id = {case["id"]: case for case in manifest["cases"]}
     by_operator = {}
     for case_id in manifest["default"]:

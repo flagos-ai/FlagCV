@@ -18,7 +18,9 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES, check_latency
+from helpers.benchmark_protocol import (
+    MEASUREMENT_MS, PROFILES, check_latency, event_protocol,
+)
 
 
 def output(command, **options):
@@ -240,7 +242,7 @@ def python_timings(row, count, *, comparable=False):
         check_latency(value)
 
 
-def python_samples(case, raw, profile, verify_only):
+def python_samples(case, raw, profile, verify_only, *, samples=None):
     records = [json.loads(line) for line in raw.splitlines() if line.strip()]
     rows = [row for row in records if row.get("id") == case]
     if len(rows) != 1:
@@ -276,7 +278,7 @@ def python_samples(case, raw, profile, verify_only):
         if row.get("candidate_verified") is not True or row.keys() - fields:
             raise ValueError(f"{case} invalid verify-only Python result")
         return row
-    expected_count = PROFILES[profile].samples
+    expected_count = PROFILES[profile].samples if samples is None else samples
     python_timings(row, expected_count, comparable=state == "COMPARABLE")
     if "reset_included" in row:
         python_timings(row["reset_included"], expected_count)
@@ -464,7 +466,16 @@ def run_live(
     case_manifest=None,
     baseline_adapter=None,
     diagnostics=False,
+    warmup=None,
+    measurement=None,
+    samples=None,
 ):
+    preset = PROFILES[profile]
+    warmup = preset.warmup_ms if warmup is None else warmup
+    measurement = MEASUREMENT_MS if measurement is None else measurement
+    samples = preset.samples if samples is None else samples
+    if warmup < 0 or measurement < 1 or samples < 1:
+        raise ValueError("warmup must be nonnegative and measurement and samples positive")
     prefix = prefix.resolve()
     packages = list(prefix.glob("**/flagcv/benchmark/imgproc/live-install.json"))
     if len(packages) != 1:
@@ -544,6 +555,7 @@ def run_live(
         "FLAGCV_PLUGIN_DIR",
         "FLAGCV_IMGP_VERIFY_ONLY",
         "FLAGCV_IMGP_LONG",
+        "FLAGCV_IMGP_PYTHON_TIMING",
         "FLAGCV_IMGP_BASELINE_ADAPTER",
         "FLAGCV_IMGP_INPUT",
         "FLAGCV_IMGP_BACKGROUND",
@@ -561,8 +573,10 @@ def run_live(
     )
     if verify_only:
         env["FLAGCV_IMGP_VERIFY_ONLY"] = "1"
-    elif profile == "long":
-        env["FLAGCV_IMGP_LONG"] = "1"
+    else:
+        env["FLAGCV_IMGP_PYTHON_TIMING"] = json.dumps([warmup, measurement, samples])
+        if profile == "long":
+            env["FLAGCV_IMGP_LONG"] = "1"
     if baseline_adapter and not verify_only:
         env["FLAGCV_IMGP_BASELINE_ADAPTER"] = str(baseline_adapter.resolve(strict=True))
     env["PYTHONPATH"] = os.pathsep.join(
@@ -636,13 +650,16 @@ def run_live(
         extra_manifest=str(case_manifest) if case_manifest else None,
         requested_case_groups=requested_groups,
         python_profile=None if verify_only else profile,
+        python_timing=None if verify_only else dict(
+            warmup_ms=warmup, measurement_ms=measurement, samples=samples,
+        ),
         python_timing_protocol=(
             None
             if verify_only
             else (
                 "flagcv-imgproc-hip-current-stream-event-median/1"
                 if hip
-                else PROFILES[profile].name
+                else event_protocol(preset, warmup, measurement)
             )
         ),
         cpp_timing_protocol=(
@@ -757,7 +774,9 @@ def run_live(
                     cpp = hip_cpp_samples(case, cpp_raw.stdout, profile)
                 else:
                     cpp = cpp_samples(family, case, cpp_raw.stdout)
-                python = python_samples(case, python_raw.stdout, profile, verify_only)
+                python = python_samples(
+                    case, python_raw.stdout, profile, verify_only, samples=samples,
+                )
             except (ValueError, KeyError, TypeError) as error:
                 failed.append(case)
                 result["rows"].append(
@@ -807,6 +826,9 @@ def main():
     parser.add_argument("--case", action="append")
     parser.add_argument("--case-manifest", type=Path)
     parser.add_argument("--profile", choices=PROFILES, default="default")
+    parser.add_argument("--warmup", type=int, help="Python warmup in milliseconds")
+    parser.add_argument("--iter", type=int, help="Python measurement budget in milliseconds")
+    parser.add_argument("--benchmark-samples", type=int, help="Python paired rounds")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--device-uuid")
@@ -826,6 +848,9 @@ def main():
         case_manifest=args.case_manifest,
         baseline_adapter=args.baseline_adapter,
         diagnostics=args.diagnostics,
+        warmup=args.warmup,
+        measurement=args.iter,
+        samples=args.benchmark_samples,
     )
 
 

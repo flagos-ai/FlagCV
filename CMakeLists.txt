@@ -15,6 +15,7 @@ include(CTest)
 
 option(BUILD_SHARED_LIBS "Build the relocatable FlagCV shared runtime" ON)
 option(FLAGCV_BUILD_TESTS "Build FlagCV tests" ${BUILD_TESTING})
+option(FLAGCV_TEST_COMPREHENSIVE "Run the full C++ projective matrix in CTest" OFF)
 option(FLAGCV_BUILD_BENCHMARKS "Build FlagCV C++ benchmarks" OFF)
 option(FLAGCV_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 

@@ -18,6 +18,18 @@ PROFILES = {
 }
 
 
+def event_protocol(profile, warmup, measurement):
+    if warmup == profile.warmup_ms and measurement == MEASUREMENT_MS:
+        return profile.name
+    return f"triton-do-bench-no-graph-{warmup}ms-warmup-{measurement}ms-median"
+
+
+def measure_event_ms(call, warmup, measurement):
+    from triton.testing import do_bench
+
+    return do_bench(call, warmup=warmup, rep=measurement, return_mode="median")
+
+
 def check_latency(value):
     """Return a finite, strictly positive timing sample in the caller's unit."""
     try:
