@@ -16,8 +16,14 @@ See the [C++ API guide](cpp-operators.md) for operand and stream requirements.
 | `multiply` | 8U, 16U, 16F, 32F | Saturating 8U/16U arithmetic, unit scale by default, finite non-unit scale for 32F, in-place |
 | `bitwise_and` | All `Depth` values | Bitwise operations on stored values, optional mask, in-place |
 | `bitwise_or` | All `Depth` values | Bitwise operations on stored values, optional mask, in-place |
+| `min` | 8U, 8S, 16U, 16S, 32S, 32F, 64F | Elementwise extrema, in-place |
 | `bitwise_not` | All `Depth` values | Bitwise operations on stored values, optional mask, in-place |
 | `flip` | All `Depth` values | Bit-for-bit movement, in-place. Positive reverses columns, zero reverses rows, negative reverses both. |
+
+Floating-point `min` selects the non-NaN operand when exactly one input is
+NaN, and returns NaN when both are NaN. Mixed signed zeros produce
+`-0`; two zeros with the same sign retain that sign. Finite results are
+compared exactly, including the sign of zero. NaN payloads may differ.
 
 See [Numerical Accuracy](testing.md#numerical-accuracy) for reference rules and
 [Benchmarking](benchmark.md) for performance workloads.
