@@ -15,6 +15,7 @@ OPERATORS = (
     "bitwise_not",
     "flip",
     "bitwise_or",
+    "bitwise_xor",
 )
 VGA = (480, 640)
 FHD = (1080, 1920)

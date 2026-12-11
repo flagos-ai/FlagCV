@@ -423,6 +423,7 @@ void convenience_cases(flagcv::Handle& handle, int device) {
   verify(Op::multiply, [&] { flagcv::multiply(av, bv, dv, 1.0, -1, s); });
   verify(Op::bitwise_and, [&] { flagcv::bitwise_and(av, bv, dv, mv, s); }, mv);
   verify(Op::bitwise_or, [&] { flagcv::bitwise_or(av, bv, dv, mv, s); }, mv);
+  verify(Op::bitwise_xor, [&] { flagcv::bitwise_xor(av, bv, dv, mv, s); }, mv);
   verify(Op::bitwise_not, [&] { flagcv::bitwise_not(av, dv, mv, s); }, mv);
   verify(Op::flip, [&] { flagcv::flip(av, dv, -1, s); }, {}, -1);
 

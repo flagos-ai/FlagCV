@@ -41,3 +41,9 @@ ops:
     labels: [binary, pointwise]
     kind: pointwise
     stages: [{stable: "0.1.0"}]
+  - id: bitwise_xor
+    description: Compute bitwise XOR between matching GPU images
+    for: [vision]
+    labels: [binary, pointwise]
+    kind: pointwise
+    stages: [{stable: "0.1.0"}]
