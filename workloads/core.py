@@ -9,7 +9,15 @@ from pathlib import Path
 
 from workloads import extended
 
-OPERATORS = ("add", "subtract", "multiply", "bitwise_and", "bitwise_not", "flip")
+OPERATORS = (
+    "add",
+    "subtract",
+    "multiply",
+    "bitwise_and",
+    "bitwise_not",
+    "flip",
+    "bitwise_or",
+)
 PYTHON_OPERATORS = (*OPERATORS, *extended.EXTENDED)
 VGA = (480, 640)
 FHD = (1080, 1920)

@@ -99,7 +99,7 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
         from reference._extended import check_contours
 
         compare = partial(check_contours, shape=sources[0].shape)
-    elif op_name in ("bitwise_and", "bitwise_not", "flip"):
+    elif op_name in ("bitwise_and", "bitwise_or", "bitwise_not", "flip"):
         compare = assert_bitwise_equal
     else:
         compare = assert_output_close

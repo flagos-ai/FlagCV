@@ -13,9 +13,9 @@ Each operand may have an independent byte pitch and a base offset aligned to
 its element size. Lowering validates layout and operand compatibility before compilation
 or launch.
 
-The original six Core operators accept exact source/destination aliasing and
+The seven Core operators accept exact source/destination aliasing and
 disjoint views.
-Lowering rejects partial pixel overlap. Add, subtract, AND and NOT accept an
+Lowering rejects partial pixel overlap. Add, subtract, AND, OR and NOT accept an
 8U single-channel mask and preserve existing destination pixels wherever it
 is zero; initialize the destination before a masked call. See the
 [operator index](operators.md) for supported depths and capabilities.

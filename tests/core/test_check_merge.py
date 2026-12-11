@@ -69,16 +69,18 @@ def test_forward_target_profile_and_summarize_cases(tmp_path, monkeypatch, failu
         assert acceptance["status"] == "failed"
         return
     assert acceptance["status"] == "passed"
-    assert acceptance["python_cases"] == 118
+    case_count = sum(1 for op in PYTHON_OPERATORS for _ in python_cases(op))
+    assert acceptance["python_cases"] == case_count
     assert acceptance["python_cases_by_operator"]["inRange"] == 6
     assert acceptance["python_cases_by_operator"]["findContours"] == 8
     assert acceptance["python_cases_by_operator"]["blobFromImagesWithParams"] == 12
     assert acceptance["cpp_cases_by_operator"] == {"add": 1}
     assert acceptance["cpp_native_statuses"] == {"unavailable": 1}
     assert acceptance["python_comparisons"] == {
-        "cases": 118,
-        "statuses": {"passed": 2, "raw_only": 1, "incomparable": 1, "failed": 1, "missing": 113},
-        "native_statuses": {"passed": 1, "unavailable": 116, "failed": 1},
+        "cases": case_count,
+        "statuses": {"passed": 2, "raw_only": 1, "incomparable": 1, "failed": 1,
+                     "missing": case_count - 5},
+        "native_statuses": {"passed": 1, "unavailable": case_count - 2, "failed": 1},
         "comparisons": {"origin": {"count": 1, "mean": 0.10},
                         "nv_baseline": {"count": 1, "mean": 0.20}},
     }
