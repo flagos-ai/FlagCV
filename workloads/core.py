@@ -7,7 +7,16 @@ from collections import Counter
 from importlib import import_module
 from pathlib import Path
 
-OPERATORS = ("add", "subtract", "multiply", "bitwise_and", "bitwise_not", "flip", "min")
+OPERATORS = (
+    "add",
+    "subtract",
+    "multiply",
+    "bitwise_and",
+    "bitwise_not",
+    "flip",
+    "bitwise_or",
+    "min",
+)
 VGA = (480, 640)
 FHD = (1080, 1920)
 UHD = (2160, 3840)

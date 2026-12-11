@@ -98,6 +98,15 @@ void bitwise_not(const GpuMat& src, const GpuMat& dst, const GpuMat& mask,
 void flip(const GpuMat& src, const GpuMat& dst, int flip_code,
           Stream stream = nullptr);
 
+void bitwise_or(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+                const GpuMat& dst, Stream stream = nullptr);
+void bitwise_or(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+                const GpuMat& dst, const GpuMat& mask, Stream stream = nullptr);
+void bitwise_or(const GpuMat& src1, const GpuMat& src2,
+                const GpuMat& dst, Stream stream = nullptr);
+void bitwise_or(const GpuMat& src1, const GpuMat& src2,
+                const GpuMat& dst, const GpuMat& mask, Stream stream = nullptr);
+
 void min(Handle& handle, const GpuMat& src1, const GpuMat& src2,
          const GpuMat& dst, Stream stream = nullptr);
 void min(const GpuMat& src1, const GpuMat& src2,
