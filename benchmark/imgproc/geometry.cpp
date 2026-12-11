@@ -52,27 +52,32 @@ void benchmark(const Stream& stream, const Image& dst, const cv::Mat& reference,
                const std::string& id, bool transparent, bool bitwise,
                const Submit& candidate,
                const std::function<void(cv::cuda::GpuMat&)>& native) {
-  Image baseline(dst.roi.height, dst.roi.width, dst.host.type());
-  dst.pixels().copyTo(baseline.host);
-  baseline.upload(stream.value);
-  auto output = view_cuda(baseline);
-  const auto* expected_pointer = output.data;
+  std::unique_ptr<Image> baseline;
+  cv::cuda::GpuMat output;
   const Submit compare = [&] { native(output); };
-  const char* classification = "COMPARABLE";
-  try {
-    compare();
-    stream.wait();
-    if (output.data != expected_pointer || output.size() != reference.size())
-      classification = "NATIVE_LAYOUT_CHANGED";
-    else if (!flagcv_test::pixels_match(baseline.download(stream), reference,
-                                        bitwise))
-      classification = "SEMANTICS_DIFFER";
-  } catch (const cv::Exception& error) {
-    classification = "NATIVE_REFUSED";
-    auto message = error.err;
-    for (auto& ch : message)
-      if (ch == '\n' || ch == '\r') ch = ' ';
-    std::cerr << id << ',' << std::quoted(message) << '\n';
+  const char* classification = "CANDIDATE_ONLY";
+  if (live::baseline_enabled()) {
+    baseline = std::make_unique<Image>(dst.roi.height, dst.roi.width, dst.host.type());
+    dst.pixels().copyTo(baseline->host);
+    baseline->upload(stream.value);
+    output = view_cuda(*baseline);
+    const auto* expected_pointer = output.data;
+    classification = "COMPARABLE";
+    try {
+      compare();
+      stream.wait();
+      if (output.data != expected_pointer || output.size() != reference.size())
+        classification = "NATIVE_LAYOUT_CHANGED";
+      else if (!flagcv_test::pixels_match(baseline->download(stream), reference,
+                                          bitwise))
+        classification = "SEMANTICS_DIFFER";
+    } catch (const cv::Exception& error) {
+      classification = "NATIVE_REFUSED";
+      auto message = error.err;
+      for (auto& ch : message)
+        if (ch == '\n' || ch == '\r') ch = ' ';
+      std::cerr << id << ',' << std::quoted(message) << '\n';
+    }
   }
 
   const bool native_valid =

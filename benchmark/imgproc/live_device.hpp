@@ -13,6 +13,7 @@
 
 namespace live {
 inline bool verify_only() { return std::getenv("FLAGCV_IMGP_VERIFY_ONLY") != nullptr; }
+inline bool baseline_enabled() { return std::getenv("FLAGCV_IMGP_NO_BASELINE") == nullptr; }
 
 inline void verified(const std::string& id) {
   std::cout << "VERIFY," << id << ",PASS\n";

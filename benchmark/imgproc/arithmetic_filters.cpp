@@ -123,26 +123,28 @@ void timing(const std::string& id, const Image& src, const Image& dst,
     live::verified(id);
     return;
   }
-  std::string category = "COMPARABLE";
-  bool native_admitted = true;
-  const auto* pointer = output.data;
-  try {
-    const auto scalar_cuda = other();
-    stream.wait();
-    if (output.data != pointer || output.type() != expected.type() ||
-        output.size() != expected.size()) {
-      category = "NATIVE_LAYOUT_CHANGED";
+  bool native_admitted = live::baseline_enabled();
+  std::string category = native_admitted ? "COMPARABLE" : "CANDIDATE_ONLY";
+  if (native_admitted) {
+    const auto* pointer = output.data;
+    try {
+      const auto scalar_cuda = other();
+      stream.wait();
+      if (output.data != pointer || output.type() != expected.type() ||
+          output.size() != expected.size()) {
+        category = "NATIVE_LAYOUT_CHANGED";
+        native_admitted = false;
+      } else if ((!std::isnan(scalar) && scalar_cuda != scalar) ||
+                 !flagcv_test::pixels_match(
+                     baseline.download(stream)(baseline.roi), expected,
+                     bitwise)) {
+        category = "SEMANTICS_DIFFER";
+      }
+    } catch (const cv::Exception& exc) {
+      category = "NATIVE_REFUSED";
       native_admitted = false;
-    } else if ((!std::isnan(scalar) && scalar_cuda != scalar) ||
-               !flagcv_test::pixels_match(
-                   baseline.download(stream)(baseline.roi), expected,
-                   bitwise)) {
-      category = "SEMANTICS_DIFFER";
+      std::cerr << id << ',' << std::quoted(exc.err) << '\n';
     }
-  } catch (const cv::Exception& exc) {
-    category = "NATIVE_REFUSED";
-    native_admitted = false;
-    std::cerr << id << ',' << std::quoted(exc.err) << '\n';
   }
   for (int i = 0; i < 3; ++i) {
     candidate();

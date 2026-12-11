@@ -149,6 +149,12 @@ Use `--list-cases` to discover available case IDs from the workload manifest
 and repeat `--case-id` to select an explicit subset. The same Python timing
 overrides work through pytest and Optest.
 
+Use `--baseline none` in pytest or the installed runner to time only
+FlagCV in Python and C++. The OpenCV CPU reference still checks correctness.
+Installed runs use logical device zero in the process visibility environment.
+Select the physical GPU through that environment and supply the UUID on HIP.
+The installed runner has no pytest `--profile-only` mode.
+
 Pick the installed operators explicitly in Optest or include the beta stage.
 These evaluations report same-device speedup when a native comparator is
 eligible. NVIDIA baseline collection still requires an operator recipe.

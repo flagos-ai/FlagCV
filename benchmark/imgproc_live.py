@@ -465,6 +465,7 @@ def run_live(
     expected_uuid=None,
     case_manifest=None,
     baseline_adapter=None,
+    baseline="auto",
     diagnostics=False,
     warmup=None,
     measurement=None,
@@ -557,6 +558,7 @@ def run_live(
         "FLAGCV_IMGP_LONG",
         "FLAGCV_IMGP_PYTHON_TIMING",
         "FLAGCV_IMGP_BASELINE_ADAPTER",
+        "FLAGCV_IMGP_NO_BASELINE",
         "FLAGCV_IMGP_INPUT",
         "FLAGCV_IMGP_BACKGROUND",
         "FLAGCV_IMGP_HIP_RUNTIME",
@@ -577,7 +579,9 @@ def run_live(
         env["FLAGCV_IMGP_PYTHON_TIMING"] = json.dumps([warmup, measurement, samples])
         if profile == "long":
             env["FLAGCV_IMGP_LONG"] = "1"
-    if baseline_adapter and not verify_only:
+    if baseline == "none":
+        env["FLAGCV_IMGP_NO_BASELINE"] = "1"
+    elif baseline_adapter and not verify_only:
         env["FLAGCV_IMGP_BASELINE_ADAPTER"] = str(baseline_adapter.resolve(strict=True))
     env["PYTHONPATH"] = os.pathsep.join(
         [str(data), str(data / "compiler"), env.get("PYTHONPATH", "")]
@@ -643,6 +647,7 @@ def run_live(
         physical_device=nv_identity or device,
         device=device,
         verify_only=verify_only,
+        baseline=baseline,
         python_reference=python_reference,
         provider=str(provider),
         installed=installed,
@@ -836,6 +841,7 @@ def main():
         "--diagnostics", action="store_true", help="record compiler traces"
     )
     parser.add_argument("--baseline-adapter", type=Path)
+    parser.add_argument("--baseline", choices=("auto", "none"), default="auto")
     args = parser.parse_args()
     run_live(
         args.prefix,
@@ -847,6 +853,7 @@ def main():
         expected_uuid=args.device_uuid,
         case_manifest=args.case_manifest,
         baseline_adapter=args.baseline_adapter,
+        baseline=args.baseline,
         diagnostics=args.diagnostics,
         warmup=args.warmup,
         measurement=args.iter,

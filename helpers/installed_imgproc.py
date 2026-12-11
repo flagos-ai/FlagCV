@@ -51,6 +51,8 @@ def run_installed(request, tmp_path, case_ids, *, verify_only):
     if verify_only:
         command.append("--verify-only")
     else:
+        if request.config.getoption("baseline") == "none":
+            command.extend(("--baseline", "none"))
         for option in ("warmup", "iter"):
             if (value := request.config.getoption(f"--{option}")) is not None:
                 command.extend((f"--{option}", str(value)))
@@ -92,6 +94,9 @@ def benchmark_details(operator, report):
             "SEMANTICS_DIFFER": "not_equivalent",
             "NATIVE_LAYOUT_CHANGED": "not_equivalent",
         }.get(result["classification"], "unavailable")
+        native_reason = None if comparable else result["classification"]
+        if report.get("baseline") == "none":
+            native_status, native_reason = "disabled", "native timing disabled"
         rows.append(
             {
                 "case_id": row["case"],
@@ -104,7 +109,7 @@ def benchmark_details(operator, report):
                 "timing_protocol": report["python_timing_protocol"],
                 "timing_parameters": report.get("python_timing"),
                 "native_status": native_status,
-                "native_reason": None if comparable else result["classification"],
+                "native_reason": native_reason,
                 **comparison(
                     native_status,
                     speedup,

@@ -20,6 +20,7 @@ DATA = Path(os.environ["FLAGCV_DATA_DIR"]).resolve()
 BACKEND = os.environ.get("FLAGCV_IMGP_BACKEND", "nvidia")
 HIP = BACKEND in ("amd", "hygon")
 VERIFY_ONLY = "FLAGCV_IMGP_VERIFY_ONLY" in os.environ
+NO_BASELINE = "FLAGCV_IMGP_NO_BASELINE" in os.environ
 DIAGNOSTICS = os.environ.get("FLAGCV_IMGP_DIAGNOSTICS") == "1"
 
 
@@ -276,6 +277,8 @@ def candidate_only(
 ):
     if VERIFY_ONLY:
         return dict(classification="VERIFIED", launch=launch, candidate_verified=True)
+    if NO_BASELINE:
+        reason = "native timing disabled"
     pairs, event = measure([("flagcv", candidate)], profile)
     return dict(
         classification="CANDIDATE_ONLY",

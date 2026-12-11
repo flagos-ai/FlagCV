@@ -89,7 +89,9 @@ def compare(row, input, actual, ref):
 cv2.setNumThreads(1)
 stream = torch.cuda.Stream()
 native = (
-    None if live.HIP or live.VERIFY_ONLY else cv2.cuda.wrapStream(stream.cuda_stream)
+    None
+    if live.HIP or live.VERIFY_ONLY or live.NO_BASELINE
+    else cv2.cuda.wrapStream(stream.cuda_stream)
 )
 nulls = {
     name: torch.empty(0, dtype=dtype, device="cuda")
@@ -234,7 +236,7 @@ def run_case(row):
         guard[1 : 1 + h, 1 : 1 + w] = 91
         if not np.all(guard == 91) or not np.array_equal(b.cpu().numpy(), a):
             return dict(status="FLAGCV_GUARD_DIFF")
-        if live.VERIFY_ONLY:
+        if live.VERIFY_ONLY or live.NO_BASELINE:
             return live.candidate_only(launch, candidate, profile)
         baseline_backing = torch.full_like(backing, 91)
         baseline_dst = live.matching_output_roi(actual, baseline_backing)

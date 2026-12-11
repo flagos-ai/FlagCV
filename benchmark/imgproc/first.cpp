@@ -225,6 +225,10 @@ void run(const Case& item, Handle& handle, const flagcv_test::Stream& stream,
                 << f.batch << ",," << f.event << ",,,,\n";
     }
   };
+  if (!live::baseline_enabled()) {
+    candidate_only("native timing disabled");
+    return;
+  }
   if (!bayer_input_aligned(item, input_view)) {
     candidate_only(
         "OpenCV CUDA Bayer requires a 4-byte-aligned source pointer and row "

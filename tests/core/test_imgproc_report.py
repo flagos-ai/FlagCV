@@ -4,12 +4,15 @@
 """Check timing admission for installed Imgproc reports."""
 
 import json
+import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
 from benchmark import imgproc_live
 from benchmark.imgproc_live import cpp_samples, hip_cpp_samples, python_samples
+from helpers.installed_imgproc import benchmark_details, run_installed
 from workloads.imgproc import benchmark_cases
 
 
@@ -73,12 +76,43 @@ def test_live_timing_overrides_use_shared_protocol(monkeypatch):
         "--warmup", "7",
         "--iter", "13",
         "--benchmark-samples", "2",
+        "--baseline", "none",
         "--output", "/tmp/report.json",
     ])
     received = {}
     monkeypatch.setattr(imgproc_live, "run_live", lambda *args, **kwargs: received.update(kwargs))
     imgproc_live.main()
     assert (received["warmup"], received["measurement"], received["samples"]) == (7, 13, 2)
+    assert received["baseline"] == "none"
+
+
+def test_installed_benchmark_disables_native_comparison(tmp_path, monkeypatch):
+    package = tmp_path / "share/flagcv/benchmark/imgproc"
+    package.mkdir(parents=True)
+    (package / "live-install.json").touch()
+    monkeypatch.setenv("FLAGCV_IMGPROC_PREFIX", str(tmp_path))
+    options = {"benchmark_profile": "default", "benchmark_samples": 3, "baseline": "none"}
+    config = SimpleNamespace(getoption=options.get, _evaluation=SimpleNamespace(calls=0))
+    request = SimpleNamespace(config=config)
+    case = "resize-0000"
+
+    def run(command, **kwargs):
+        assert command[command.index("--baseline") + 1] == "none"
+        report = dict(
+            status="PASS", baseline="none", python_timing_protocol="fixture",
+            rows=[dict(
+                case=case, fixture={"data": case},
+                python=dict(classification="CANDIDATE_ONLY", event_us={"flagcv": 2},
+                            pairs=[{"flagcv": 2}]),
+            )],
+        )
+        (tmp_path / "imgproc.json").write_text(json.dumps(report))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    report = run_installed(request, tmp_path, [case], verify_only=False)
+    row, = benchmark_details("resize", report)[0]["result"]
+    assert row["native_status"] == "disabled"
+    assert row["latency_base"] is None and row["speedup"] is None
 
 
 def test_imgproc_case_list_comes_from_shared_manifest():

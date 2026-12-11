@@ -63,7 +63,9 @@ kernel_path = Path(kernels.__file__).resolve()
 kernel_sha = live.file_digest(kernel_path)
 stream = torch.cuda.Stream()
 native_stream = (
-    None if live.HIP or live.VERIFY_ONLY else cv2.cuda.wrapStream(stream.cuda_stream)
+    None
+    if live.HIP or live.VERIFY_ONLY or live.NO_BASELINE
+    else cv2.cuda.wrapStream(stream.cuda_stream)
 )
 cv2.setNumThreads(1)
 
@@ -114,7 +116,6 @@ def run(row):
     alignment = 4 if row.get("aligned_c4") else 1
     source, _ = make_image(host, 1, 3, alignment)
     target, backing = make_image(initial, 2, 5, alignment)
-    native_target, _ = make_image(initial, 2, 5, alignment)
     if layout < 0:
         matrix = tuple(map(float, row.get("matrix", geometry.GENERAL)))
         coefficients = matrix if flag else geometry.inverse_coefficients(matrix)
@@ -213,10 +214,11 @@ def run(row):
     )
     if alias_request:
         launch["alias_request"] = alias_request
-    if live.HIP or live.VERIFY_ONLY:
+    if live.HIP or live.VERIFY_ONLY or live.NO_BASELINE:
         return dict(id=row["id"], **live.candidate_only(launch, candidate, profile))
     mode = (cv2.INTER_NEAREST, cv2.INTER_LINEAR, cv2.INTER_CUBIC, cv2.INTER_AREA)[inter]
     native_border = geometry.CV_BORDERS[border]
+    native_target, _ = make_image(initial, 2, 5, alignment)
     src_cv, dst_cv = wrap(source), wrap(native_target)
     if matrix is not None:
         mat = np.asarray(matrix).reshape(3, 3)

@@ -37,7 +37,9 @@ args = parser.parse_args()
 profile = PROFILES[args.profile]
 stream = torch.cuda.Stream()
 native = (
-    None if live.HIP or live.VERIFY_ONLY else cv2.cuda.wrapStream(stream.cuda_stream)
+    None
+    if live.HIP or live.VERIFY_ONLY or live.NO_BASELINE
+    else cv2.cuda.wrapStream(stream.cuda_stream)
 )
 cv2.setNumThreads(1)
 
@@ -60,17 +62,17 @@ def run_case(row):
     gold = [cv2.resize(a, (dw, dh), fx=fx, fy=fy, interpolation=mode) for a in host]
     expected = np.stack([a.reshape(a.shape[0], a.shape[1], cn) for a in gold])
     height, width = expected.shape[1:3]
-    source = torch.empty((n, sh + 3, sw + 5, cn), dtype=torch.uint8, device="cuda")[
-        :, 1 : sh + 1, 1 : sw + 1
-    ]
+    source = torch.empty(
+        (n, sh + row["source_extra_rows"], sw + row["source_extra_cols"], cn),
+        dtype=torch.uint8, device="cuda",
+    )[:, 1 : sh + 1, 1 : sw + 1]
     source.copy_(torch.from_numpy(host))
-    backing = torch.full(
-        (n, height + 5, width + 7, cn), 91, dtype=torch.uint8, device="cuda"
+    output_shape = (
+        n, height + row["destination_extra_rows"],
+        width + row["destination_extra_cols"], cn,
     )
+    backing = torch.full(output_shape, 91, dtype=torch.uint8, device="cuda")
     dest = backing[:, 2 : height + 2, 2 : width + 2]
-    other = torch.empty(
-        (n, height + 5, width + 7, cn), dtype=torch.uint8, device="cuda"
-    )[:, 2 : height + 2, 2 : width + 2]
     state = lib.prepare(0, sw, sh, dw, dh, 0, cn, mode, -1, 0, 0, fx, fy)
     if not state:
         raise RuntimeError(lib.last_message().decode())
@@ -139,10 +141,11 @@ def run_case(row):
             num_stages=compiled.metadata.num_stages,
             enable_fp_fusion=compiled.metadata.enable_fp_fusion,
         )
-        if live.HIP or live.VERIFY_ONLY:
+        if live.HIP or live.VERIFY_ONLY or live.NO_BASELINE:
             return dict(
                 flagcv_launches=1, **live.candidate_only(launch, candidate, profile)
             )
+        other = torch.empty_like(backing)[:, 2 : height + 2, 2 : width + 2]
         views = [(wrap(source[i], cn), wrap(other[i], cn)) for i in range(n)]
 
         def baseline():

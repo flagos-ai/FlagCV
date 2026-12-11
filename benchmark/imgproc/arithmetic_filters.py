@@ -41,7 +41,9 @@ loader = lru_cache(maxsize=None)(load_jit_function)
 cv2.setNumThreads(1)
 stream = torch.cuda.Stream()
 native_stream = (
-    None if live.HIP or live.VERIFY_ONLY else cv2.cuda.wrapStream(stream.cuda_stream)
+    None
+    if live.HIP or live.VERIFY_ONLY or live.NO_BASELINE
+    else cv2.cuda.wrapStream(stream.cuda_stream)
 )
 
 lib = c.CDLL(os.environ["FLAGCV_IMGP_SPATIAL_BRIDGE"])
@@ -241,7 +243,7 @@ def run_case(identifier):
     else:
         host = rng.uniform(-2, 2, shape).astype(dtype)
     source, _ = image(host)
-    native_source = None if live.HIP or live.VERIFY_ONLY else wrap(source, depth)
+    native_source = wrap(source, depth) if native_stream is not None else None
     bitwise = operation in ("copy", "threshold")
     expected_scalar, device_scalar, native_plan = None, None, None
     automatic = 0
@@ -277,8 +279,10 @@ def run_case(identifier):
     expected = expected.reshape(out_shape)
     initial = np.zeros(out_shape, dtype=dtype)
     target, backing = image(initial, 1, 3)
-    native_target, _ = image(initial, 1, 3)
-    native_output = None if live.HIP or live.VERIFY_ONLY else wrap(native_target, depth)
+    native_output = None
+    if native_stream is not None:
+        native_target, _ = image(initial, 1, 3)
+        native_output = wrap(native_target, depth)
     if operation == "copy":
         candidate = point_plan(
             point.border_launches(source, target, pad, mode, value, dtype)
@@ -377,7 +381,7 @@ def run_case(identifier):
     guard[3 : 3 + out_shape[0], 1 : 1 + out_shape[1]] = 91
     if not np.all(guard == 91) or not point.exact(source.cpu().numpy(), host):
         raise RuntimeError("arithmetic or spatial source/guard changed")
-    if live.HIP or live.VERIFY_ONLY:
+    if live.HIP or live.VERIFY_ONLY or live.NO_BASELINE:
         return dict(
             id=identifier,
             candidate_cutoff=actual_scalar,
