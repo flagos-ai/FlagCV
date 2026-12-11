@@ -20,6 +20,8 @@ def _bitwise(a, b, MODE: tl.constexpr, DEPTH: tl.constexpr):
     left = a.to(bits, bitcast=True)
     if MODE == 3:
         result = left & b.to(bits, bitcast=True)
+    elif MODE == 5:
+        result = left | b.to(bits, bitcast=True)
     elif MODE == 6:
         result = left ^ b.to(bits, bitcast=True)
     else:

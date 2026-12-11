@@ -23,6 +23,7 @@ _MODES = {
     "multiply": 2,
     "bitwise_and": 3,
     "bitwise_not": 4,
+    "bitwise_or": 5,
     "bitwise_xor": 6,
 }
 _DEPTHS = {
@@ -124,10 +125,11 @@ def _params(op, args):
         "bitwise_and",
         "bitwise_not",
         "flip",
+        "bitwise_or",
         "bitwise_xor",
     ):
         constants["VEC4"] = int(
-            op in ("bitwise_and", "bitwise_not", "flip", "bitwise_xor")
+            op in ("bitwise_and", "bitwise_not", "flip", "bitwise_or", "bitwise_xor")
             and channels == 4
             and all(
                 str(t.dtype) == "torch.uint8"

@@ -15,6 +15,7 @@ See the [C++ API guide](cpp-operators.md) for operand and stream requirements.
 | `subtract` | 8U, 16U, 16F, 32F | Saturating 8U/16U arithmetic, optional mask, in-place |
 | `multiply` | 8U, 16U, 16F, 32F | Saturating 8U/16U arithmetic, unit scale by default, finite non-unit scale for 32F, in-place |
 | `bitwise_and` | All `Depth` values | Bitwise operations on stored values, optional mask, in-place |
+| `bitwise_or` | All `Depth` values | Bitwise operations on stored values, optional mask, in-place |
 | `bitwise_xor` | All `Depth` values | Bitwise operations on stored values, optional mask, in-place |
 | `bitwise_not` | All `Depth` values | Bitwise operations on stored values, optional mask, in-place |
 | `flip` | All `Depth` values | Bit-for-bit movement, in-place. Positive reverses columns, zero reverses rows, negative reverses both. |
