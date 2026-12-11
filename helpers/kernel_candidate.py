@@ -17,7 +17,14 @@ sys.path.insert(0, str(_ROOT / "compiler"))
 from flagcv_codegen.main import load_provider  # noqa: E402
 from flagcv_codegen.triton_build import compile_jit, digest  # noqa: E402
 
-_MODES = {"add": 0, "subtract": 1, "multiply": 2, "bitwise_and": 3, "bitwise_not": 4}
+_MODES = {
+    "add": 0,
+    "subtract": 1,
+    "multiply": 2,
+    "bitwise_and": 3,
+    "bitwise_not": 4,
+    "bitwise_or": 5,
+}
 _DEPTHS = {
     "uint8": "8U", "int8": "8S", "uint16": "16U", "int16": "16S", "int32": "32S",
     "float16": "16F", "float32": "32F", "float64": "64F",
@@ -111,9 +118,16 @@ def _params(op, args):
     if not unary or op == "bitwise_not":
         if mask is None:
             constants["PACKED"] = int(all(t.stride(0) == width * channels for t in images.values()))
-    if mask is None and op in ("add", "subtract", "bitwise_and", "bitwise_not", "flip"):
+    if mask is None and op in (
+        "add",
+        "subtract",
+        "bitwise_and",
+        "bitwise_not",
+        "flip",
+        "bitwise_or",
+    ):
         constants["VEC4"] = int(
-            op in ("bitwise_and", "bitwise_not", "flip") and channels == 4
+            op in ("bitwise_and", "bitwise_not", "flip", "bitwise_or") and channels == 4
             and all(str(t.dtype) == "torch.uint8" and t.data_ptr() % 4 == 0
                     and t.stride(0) % 4 == 0 for t in images.values())
         )
