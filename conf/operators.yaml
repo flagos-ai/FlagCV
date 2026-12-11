@@ -41,3 +41,84 @@ ops:
     labels: [binary, pointwise]
     kind: pointwise
     stages: [{stable: "0.1.0"}]
+  - id: inRange
+    description: Compare inclusive channel bounds and produce a binary image
+    for: [vision]
+    labels: [unary, pointwise]
+    kind: pointwise
+    stages: [{beta: "0.1.0"}]
+  - id: findContours
+    description: Trace binary image contours and their hierarchy
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    stages: [{beta: "0.1.0"}]
+  - id: blobFromImagesWithParams
+    description: Resize, pad and normalize an image batch into NCHW
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    stages: [{beta: "0.1.0"}]
+  - id: resize
+    description: Resize one image or a batch
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    suite: installed_imgproc
+    stages: [{beta: "0.2.0"}]
+  - id: warpAffine
+    description: Apply an affine transformation
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    suite: installed_imgproc
+    stages: [{beta: "0.2.0"}]
+  - id: warpPerspective
+    description: Apply a perspective transformation
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    suite: installed_imgproc
+    stages: [{beta: "0.2.0"}]
+  - id: remap
+    description: Sample an image using coordinate maps
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    suite: installed_imgproc
+    stages: [{beta: "0.2.0"}]
+  - id: cvtColor
+    description: Convert between supported color representations
+    for: [vision]
+    labels: [unary, pointwise]
+    kind: pointwise
+    suite: installed_imgproc
+    stages: [{beta: "0.2.0"}]
+  - id: copyMakeBorder
+    description: Pad an image or a region of interest
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    suite: installed_imgproc
+    stages: [{beta: "0.2.0"}]
+  - id: threshold
+    description: Apply fixed or automatic thresholds
+    for: [vision]
+    labels: [unary, pointwise]
+    kind: pointwise
+    suite: installed_imgproc
+    stages: [{beta: "0.2.0"}]
+  - id: GaussianBlur
+    description: Smooth an image with a prepared Gaussian filter
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    suite: installed_imgproc
+    stages: [{beta: "0.2.0"}]
+  - id: filter2D
+    description: Correlate an image with prepared coefficients
+    for: [vision]
+    labels: [unary, spatial]
+    kind: spatial
+    suite: installed_imgproc
+    stages: [{beta: "0.2.0"}]

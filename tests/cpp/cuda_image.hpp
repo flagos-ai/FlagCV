@@ -89,28 +89,37 @@ inline bool bytes_equal(const cv::Mat& a, const cv::Mat& b) {
   return true;
 }
 
-inline void compare(Op op, const cv::Mat& actual, const cv::Mat& expected) {
-  if (!arithmetic(op) || expected.depth() == CV_8U || expected.depth() == CV_16U) {
-    require(bytes_equal(actual, expected), "result differs at the byte level");
-    return;
-  }
+template <typename Call>
+void check_convenience(const Image& destination, const Stream& stream,
+                       const cv::Mat& explicit_output, Call call) {
+  destination.upload(stream.value);
+  call();
+  require(bytes_equal(destination.download(stream), explicit_output),
+          "convenience overload output differs from explicit Handle");
+}
+
+inline bool pixels_match(const cv::Mat& actual, const cv::Mat& expected, bool bitwise = false) {
+  if (actual.size() != expected.size() || actual.type() != expected.type()) return false;
+  const int depth = expected.depth();
+  if (bitwise || (depth != CV_16F && depth != CV_32F && depth != CV_64F))
+    return bytes_equal(actual, expected);
+
+  const double epsilon = depth == CV_16F ? float16_epsilon :
+                         depth == CV_32F ? float32_epsilon : float64_epsilon;
   cv::Mat lhs, rhs;
-  actual.convertTo(lhs, CV_32F);
-  expected.convertTo(rhs, CV_32F);
-  const bool half = expected.depth() == CV_16F;
-  const double rtol = half ? float16_rtol : float32_rtol;
-  const double atol = half ? float16_atol : float32_atol;
+  actual.convertTo(lhs, CV_64F);
+  expected.convertTo(rhs, CV_64F);
   for (int y = 0; y < lhs.rows; ++y) {
     for (int x = 0; x < lhs.cols * lhs.channels(); ++x) {
-      const float a = lhs.ptr<float>(y)[x], b = rhs.ptr<float>(y)[x];
-      if (a == b || (std::isnan(a) && std::isnan(b))) continue;
-      require(std::isfinite(a) && std::isfinite(b) &&
-                  std::abs(a - b) <= atol + rtol * std::abs(b),
-              "floating-point result differs at (" + std::to_string(y) + ", " +
-                  std::to_string(x) + "): " + std::to_string(a) + " vs " +
-                  std::to_string(b));
+      if (!floating_matches(lhs.ptr<double>(y)[x], rhs.ptr<double>(y)[x], epsilon))
+        return false;
     }
   }
+  return true;
+}
+
+inline void compare(Op op, const cv::Mat& actual, const cv::Mat& expected) {
+  require(pixels_match(actual, expected, !arithmetic(op)), "result differs from the CPU reference");
 }
 
 }  // namespace flagcv_test

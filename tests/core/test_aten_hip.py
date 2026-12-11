@@ -98,4 +98,5 @@ def test_native_path_preserves_latency_and_formal_status(monkeypatch, native_sta
         assert result["formal_source"] == "origin" and result["formal_speedup"] == 2.0
     else:
         assert result["baseline_source"] is None and result["formal_speedup"] is None
-        assert result["formal_status"] == ("failed" if native_status == "failed" else "missing")
+        expected = "missing" if native_status == "pending" else native_status
+        assert result["formal_status"] == expected

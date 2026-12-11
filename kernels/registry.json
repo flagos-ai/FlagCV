@@ -72,6 +72,202 @@
       "source": "common/pointwise.py",
       "function": "masked_pointwise_kernel",
       "plan": "pointwise"
-    }
+    },
+    {
+      "name": "warp_affine_nearest",
+      "source": "common/warpaffine.py",
+      "function": "_warp_nearest",
+      "plan": "warp_affine_nearest"
+    },
+    {
+      "name": "warp_affine_linear",
+      "source": "common/warpaffine.py",
+      "function": "_warp_linear",
+      "plan": "warp_affine_linear"
+    },
+    {
+      "name": "warp_affine_cubic",
+      "source": "common/warpaffine.py",
+      "function": "_warp_cubic",
+      "plan": "warp_affine_cubic"
+    },
+    {
+      "name": "warp_perspective",
+      "source": "common/projective.py",
+      "function": "perspective_kernel",
+      "plan": "warp_perspective"
+    },
+    {
+      "name": "warp_perspective_c4",
+      "source": "common/projective.py",
+      "function": "perspective_kernel",
+      "plan": "warp_perspective_c4"
+    },
+    {
+      "name": "remap",
+      "source": "common/projective.py",
+      "function": "remap_kernel",
+      "plan": "remap"
+    },
+    {
+      "name": "resize_copy",
+      "source": "common/resize.py",
+      "function": "_resize_copy",
+      "plan": "resize_copy"
+    },
+    {
+      "name": "resize_nearest",
+      "source": "common/resize.py",
+      "function": "_resize_cpu_nearest_kernel",
+      "plan": "resize_nearest"
+    },
+    {
+      "name": "resize_separable",
+      "source": "common/resize.py",
+      "function": "_resize_cpu_sep_kernel",
+      "plan": "resize_separable"
+    },
+    {
+      "name": "resize_area_polyphase",
+      "source": "common/resize.py",
+      "function": "_resize_area_polyphase_kernel",
+      "plan": "resize_area_polyphase"
+    },
+    {
+      "name": "resize_area_fast",
+      "source": "common/resize.py",
+      "function": "_resize_cpu_area_fast_kernel",
+      "plan": "resize_area_fast"
+    },
+    {
+      "name": "resize_area",
+      "source": "common/resize.py",
+      "function": "_resize_cpu_area_kernel",
+      "plan": "resize_area"
+    },
+    {
+      "name": "cvtcolor",
+      "source": "common/cvtcolor.py",
+      "function": "_cvtcolor_cpu_kernel",
+      "plan": "cvtcolor"
+    },
+    {
+      "name": "cvtcolor_swap_c4",
+      "source": "common/cvtcolor.py",
+      "function": "_cvtcolor_swap_c4",
+      "plan": "cvtcolor_swap_c4"
+    },
+    {
+      "name": "resize_area_2tap",
+      "source": "common/resize.py",
+      "function": "_resize_cpu_area_kernel",
+      "plan": "resize_area_2tap"
+    },
+    {
+      "name": "copy_make_border",
+      "source": "common/copy_make_border.py",
+      "function": "copy_make_border",
+      "plan": "copy_make_border"
+    },
+    {
+      "name": "threshold_apply",
+      "source": "common/threshold.py",
+      "function": "threshold_apply",
+      "plan": "threshold_apply"
+    },
+    {
+      "name": "threshold_histogram_u8_large",
+      "source": "common/threshold.py",
+      "function": "threshold_histogram_u8_large",
+      "plan": "threshold_histogram_u8_large"
+    },
+    {
+      "name": "threshold_histogram",
+      "source": "common/threshold.py",
+      "function": "threshold_histogram",
+      "plan": "threshold_histogram"
+    },
+    {
+      "name": "threshold_clear",
+      "source": "common/threshold.py",
+      "function": "threshold_clear",
+      "plan": "threshold_clear"
+    },
+    {
+      "name": "threshold_select",
+      "source": "common/threshold.py",
+      "function": "threshold_select",
+      "plan": "threshold_select"
+    },
+    {
+      "name": "gaussian_direct",
+      "source": "common/spatial_filters.py",
+      "function": "gaussian_direct",
+      "plan": "gaussian_direct"
+    },
+    {
+      "name": "gaussian_f32_local",
+      "source": "common/spatial_filters.py",
+      "function": "gaussian_f32_local",
+      "plan": "gaussian_f32_local"
+    },
+    {
+      "name": "gaussian_horizontal",
+      "source": "common/spatial_filters.py",
+      "function": "gaussian_horizontal",
+      "plan": "gaussian_horizontal"
+    },
+    {
+      "name": "gaussian_vertical",
+      "source": "common/spatial_filters.py",
+      "function": "gaussian_vertical",
+      "plan": "gaussian_vertical"
+    },
+    {
+      "name": "filter2d_dense",
+      "source": "common/spatial_filters.py",
+      "function": "filter2d_dense",
+      "plan": "filter2d_dense"
+    },
+    {
+      "name": "filter2d_interior",
+      "source": "common/spatial_filters.py",
+      "function": "filter2d_interior",
+      "plan": "filter2d_interior"
+    },
+    {
+      "name": "filter2d_direct",
+      "source": "common/spatial_filters.py",
+      "function": "filter2d_direct",
+      "plan": "filter2d_direct"
+    },
+    {
+      "name": "filter2d_dft_precision",
+      "source": "common/spatial_filters.py",
+      "function": "filter2d_dft_precision",
+      "plan": "filter2d_dft_precision"
+    },
+    {
+      "name": "filter2d_u16_exact",
+      "source": "common/spatial_filters.py",
+      "function": "filter2d_u16_exact",
+      "plan": "filter2d_u16_exact"
+    },
+    {
+      "name": "in_range",
+      "source": "common/in_range.py",
+      "function": "in_range_kernel",
+      "plan": "in_range"
+    },
+    {
+      "name": "blob_from_images_with_params",
+      "source": "common/blob_from_images_with_params.py",
+      "function": "blob_preprocess",
+      "plan": "blob_from_images_with_params"
+    },
+    {"name": "contour_candidates", "source": "common/find_contours.py", "function": "contour_candidates", "plan": "contours"},
+    {"name": "contour_trace", "source": "common/find_contours.py", "function": "contour_trace", "plan": "contours"},
+    {"name": "gaussian_3x3_reflect101", "source": "common/spatial_filters.py", "function": "gaussian_3x3_reflect101", "plan": "gaussian_3x3_reflect101"},
+    {"name": "resize_area_exact_2x", "source": "common/resize.py", "function": "resize_area_exact_2x", "plan": "resize_area_exact_2x"}
   ]
 }

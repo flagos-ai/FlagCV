@@ -89,6 +89,7 @@ def test_add_reports_shape_and_dtype(tmp_path, monkeypatch):
         ((2160, 3840), "float32"),
         ((2160, 3840), "uint8"),
         ((1, 3), "uint8"),
+        ((1, 4), "float32"),
     }
     assert len(rows) == len(expected)
     assert {

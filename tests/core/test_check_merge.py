@@ -8,11 +8,11 @@ import pytest
 
 from helpers.baseline import comparison
 from tools import check_merge
-from workloads.core import OPERATORS, python_cases
+from workloads.core import PYTHON_OPERATORS, python_cases
 
 
-@pytest.mark.parametrize("correct", [True, False])
-def test_forward_target_profile_and_summarize_cases(tmp_path, monkeypatch, correct):
+@pytest.mark.parametrize("failure", [None, "correctness", "missing_suite", "missing_case"])
+def test_forward_target_profile_and_summarize_cases(tmp_path, monkeypatch, failure):
     output, target, base = (tmp_path / name for name in ("status", "target.json", "base.json"))
     commands = []
     states = iter([
@@ -29,15 +29,19 @@ def test_forward_target_profile_and_summarize_cases(tmp_path, monkeypatch, corre
             (output / "install-before-relocation").mkdir()
         if "--target-profile" in command:
             report = {}
-            for op in OPERATORS:
+            for op in PYTHON_OPERATORS:
+                if op == "inRange" and failure == "missing_suite":
+                    continue
                 rows = []
                 for _, row in python_cases(op):
                     status, native, equivalent, raw, reason = next(states, ("unavailable", None, None, None, None))
                     formal = comparison(status, native, dict(
                         compared_speedup=equivalent, base_raw_speedup=raw, base_miss_reason=reason))
-                    rows.append(dict(row, accuracy_checked=correct, native_status=status,
+                    rows.append(dict(row, accuracy_checked=(failure != "correctness" or op != "inRange"), native_status=status,
                                      kernel_dispatch={"variant": "fixture"},
                                      latency=1.0, latency_samples_ms=[1.0], **formal))
+                if op == "blobFromImagesWithParams" and failure == "missing_case":
+                    rows.pop()
                 report[op] = {"result": "passed", "details": [{"result": rows}]}
             (output / "python-core.json").write_text(json.dumps(report))
         return check_merge.subprocess.CompletedProcess(command, 0)
@@ -52,21 +56,26 @@ def test_forward_target_profile_and_summarize_cases(tmp_path, monkeypatch, corre
     monkeypatch.setattr(check_merge.shutil, "copytree", lambda *args: None)
     monkeypatch.setattr(check_merge.shutil, "copy", lambda *args: None)
     monkeypatch.setattr(check_merge, "read_cpp", lambda path: (
-        {}, {"key": {"native_status": "unavailable"}}, range(3)))
+        {}, {"key": {"native_status": "unavailable", "op": "add"}}, range(3)))
     monkeypatch.setattr(sys, "argv", ["check_merge.py", "--profile", "hygon", "--output", str(output),
                                     "--opencv-dir", str(tmp_path), "--base-data", str(base),
                                     "--target-profile", str(target)])
-    assert check_merge.main() == (0 if correct else 1)
+    assert check_merge.main() == (1 if failure else 0)
     [benchmark] = [command for command in commands if "--target-profile" in command]
     assert benchmark[-4:] == ["--base-data", str(base), "--target-profile", str(target)]
     acceptance = json.loads((output / "acceptance.json").read_text())
     assert acceptance["target_profile"] == str(target)
-    if not correct:
+    if failure:
         assert acceptance["status"] == "failed"
         return
     assert acceptance["status"] == "passed"
+    case_count = sum(1 for op in PYTHON_OPERATORS for _ in python_cases(op))
+    assert acceptance["python_cases"] == case_count
+    assert acceptance["python_cases_by_operator"]["inRange"] == 6
+    assert acceptance["python_cases_by_operator"]["findContours"] == 8
+    assert acceptance["python_cases_by_operator"]["blobFromImagesWithParams"] == 12
+    assert acceptance["cpp_cases_by_operator"] == {"add": 1}
     assert acceptance["cpp_native_statuses"] == {"unavailable": 1}
-    case_count = sum(1 for op in OPERATORS for _ in python_cases(op))
     assert acceptance["python_comparisons"] == {
         "cases": case_count,
         "statuses": {"passed": 2, "raw_only": 1, "incomparable": 1, "failed": 1,

@@ -39,3 +39,5 @@ constexpr auto cudaGetDeviceProperties = hipGetDeviceProperties;
 constexpr auto cudaDeviceGetPCIBusId = hipDeviceGetPCIBusId;
 constexpr auto cudaDriverGetVersion = hipDriverGetVersion;
 constexpr auto cudaRuntimeGetVersion = hipRuntimeGetVersion;
+constexpr auto cudaMemcpyDeviceToDevice = hipMemcpyDeviceToDevice;
+constexpr auto cudaMemcpy2DAsync = hipMemcpy2DAsync;

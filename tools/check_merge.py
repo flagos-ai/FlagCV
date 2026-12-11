@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, test and install FlagCV and optionally run its Core GPU benchmarks."""
+"""Build, test and install FlagCV and run the selected GPU benchmarks."""
 
 import argparse
 import json
@@ -52,6 +52,10 @@ def validate(args):
         if backend:
             flags += [f"-DFLAGCV_TEST_{vendor}=ON", f"-DFLAGCV_TEST_{vendor}_DEVICES={args.devices}",
                       f"-DOpenCV_DIR={args.opencv_dir.resolve()}", "-DFLAGCV_BUILD_BENCHMARKS=ON"]
+        if args.comprehensive:
+            flags.append("-DFLAGCV_TEST_COMPREHENSIVE=ON")
+        if args.prepared_imgproc:
+            flags.append(f"-DFLAGCV_BENCHMARK_IMGPROC_BACKEND={backend}")
         sdk_flags = [f"-Dhip_DIR={args.hip_dir.resolve()}"] if args.hip_dir else []
         run("configure", "cmake", "-S", ROOT, "-B", build, *flags, *sdk_flags)
         run("build", "cmake", "--build", build, "--parallel", args.jobs)
@@ -94,7 +98,7 @@ def validate(args):
                 "import sys, triton; print(sys.executable, triton.__version__, triton.__file__)")
             run("python-environment", sys.executable, "-c",
                 "import sys, torch, cv2, triton; "
-                "print(sys.executable, torch.__version__, cv2.__version__, cv2.__file__, "
+                "print(cv2.getBuildInformation()); print(sys.executable, torch.__version__, cv2.__version__, cv2.__file__, "
                 "triton.__version__, triton.__file__); print(torch.cuda.get_device_properties(0))")
             if backend == "nvidia":
                 bridge = output / "bridge"
@@ -118,8 +122,25 @@ def validate(args):
                 raise ValueError("expected three steady-state setDevice comparison cases")
             summary.update(device=device, cpp_cases=len(explicit), convenience_cases=len(convenience),
                            python_cases=len(kernels),
+                           python_cases_by_operator=dict(Counter(row["config"]["op_name"] for row in kernels.values())),
+                           cpp_cases_by_operator=dict(Counter(row["op"] for row in explicit.values())),
                            cpp_native_statuses=dict(Counter(row["native_status"] for row in explicit.values())),
                            python_comparisons=summarize(list(kernels.values())))
+        if args.prepared_imgproc:
+            data = package / "share" / "flagcv"
+            prepared = output / "prepared-imgproc.json"
+            options = ["--device-uuid", args.device_uuid] if args.device_uuid else []
+            run("prepared-imgproc", sys.executable, data / "benchmark" / "imgproc_live.py",
+                "--prefix", package, "--backend", backend, "--profile", args.python_benchmark_profile,
+                "--output", prepared, *options,
+                extra_env={"PYTHONPATH": os.pathsep.join(
+                    [str(data), str(data / "compiler"), env.get("PYTHONPATH", "")])}, cwd=output)
+            result = json.loads(prepared.read_text())
+            summary["prepared_imgproc"] = {
+                "report": prepared.name, "status": result["status"], "cases": len(result["rows"]),
+                "python_timing_protocol": result["python_timing_protocol"],
+                "cpp_timing_protocol": result["cpp_timing_protocol"],
+            }
         summary["status"] = "passed"
     finally:
         (output / "acceptance.json").write_text(json.dumps(summary, indent=2) + "\n")
@@ -134,11 +155,20 @@ def main():
     parser.add_argument("--python-benchmark-profile", choices=tuple(PROFILES), default="default")
     parser.add_argument("--base-data", type=Path)
     parser.add_argument("--target-profile", type=Path, help="Measured target resources by case ID")
+    parser.add_argument("--prepared-imgproc", action="store_true",
+                        help="also validate and time the representative Imgproc cases after relocation")
+    parser.add_argument("--device-uuid", help="physical GPU UUID for installed Imgproc validation")
     parser.add_argument("--devices", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--comprehensive", action="store_true",
+                        help="run the complete C++ projective matrix")
     args = parser.parse_args()
     if args.profile != "host" and args.opencv_dir is None:
         parser.error("GPU profiles require --opencv-dir")
+    if args.prepared_imgproc and args.profile == "host":
+        parser.error("--prepared-imgproc requires a GPU profile")
+    if args.prepared_imgproc and args.profile in ("amd", "hygon") and not args.device_uuid:
+        parser.error("--prepared-imgproc on HIP requires --device-uuid")
     try:
         validate(args)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

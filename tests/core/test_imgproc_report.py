@@ -1,0 +1,165 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Check timing admission for installed Imgproc reports."""
+
+import json
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from benchmark import imgproc_live
+from benchmark.imgproc_live import cpp_samples, hip_cpp_samples, python_samples
+from helpers.installed_imgproc import benchmark_details, run_installed
+from workloads.imgproc import benchmark_cases
+
+
+@pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf"), None])
+def test_python_rejects_invalid_candidate_or_comparable_baseline(bad):
+    row = dict(id="case", classification="COMPARABLE", launch={"kernel": "fixture"},
+               event_us={"flagcv": 2, "opencv_cuda": 3},
+               pairs=[{"flagcv": 2, "opencv_cuda": 3} for _ in range(3)])
+    python_samples("case", json.dumps(row), "default", False)
+    for name in ("flagcv", "opencv_cuda"):
+        row["pairs"][1][name] = bad
+        with pytest.raises(ValueError, match="invalid measured latency"):
+            python_samples("case", json.dumps(row), "default", False)
+        row["pairs"][1][name] = row["event_us"][name]
+
+
+def test_python_candidate_only_and_verify_only():
+    row = dict(id="case", classification="CANDIDATE_ONLY", launch={"kernel": "fixture"},
+               event_us={"flagcv": 2}, pairs=[{"flagcv": 2} for _ in range(3)])
+    python_samples("case", json.dumps(row), "default", False)
+    assert python_samples("case", json.dumps(row), "default", False, samples=3) == row
+    with pytest.raises(ValueError, match="missing installed Python timing samples"):
+        python_samples("case", json.dumps(row), "default", False, samples=2)
+    row["pairs"][0]["flagcv_window"] = {"raw_us": [2, 0, 3]}
+    with pytest.raises(ValueError, match="invalid measured latency"):
+        python_samples("case", json.dumps(row), "default", False)
+    receipt = dict(id="case", classification="VERIFIED", launch={"kernel": "fixture"},
+                   candidate_verified=True)
+    assert python_samples("case", json.dumps(receipt), "default", True) == receipt
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "nan", "inf", ""])
+def test_cpp_rejects_invalid_candidate_or_comparable_baseline(bad):
+    def samples(flag="2", native="3", state="COMPARABLE"):
+        return "\n".join(f"PERF,case,{state},repeat,{i},2,{flag},3,{native}" for i in range(11))
+
+    assert cpp_samples("geometry", "case", samples())["repeat"]["formal_ratios"]["wall"] == 1.5
+    with pytest.raises(ValueError, match="invalid measured latency"):
+        cpp_samples("geometry", "case", samples(flag=bad))
+    with pytest.raises(ValueError, match="invalid measured latency"):
+        cpp_samples("geometry", "case", samples(native=bad))
+
+    result = cpp_samples("geometry", "case", samples(native="", state="NATIVE_REFUSED"))
+    assert result["repeat"]["formal_ratios"] is None
+
+
+def test_cpp_hip_allows_host_only_wall_timings():
+    samples = "\n".join(f"HIPPERF,case,repeat,{i},25,100,3," for i in range(3))
+    assert hip_cpp_samples("case", samples, "default")["repeat"]["timing"] == {
+        "flagcv_sync_wall_us": 3,
+    }
+    with pytest.raises(ValueError, match="invalid measured latency"):
+        hip_cpp_samples("case", samples + "\nHIPPERF,case,repeat,0,25,100,3,nan", "default")
+
+
+def test_candidate_only_constraint_checks_every_timing_group():
+    cpp = {name: {"classification": "CANDIDATE_ONLY"}
+           for name in ("repeat", "reset_included")}
+    python = {"classification": "CANDIDATE_ONLY",
+              "reset_included": {"classification": "CANDIDATE_ONLY"}}
+    imgproc_live.require_candidate_only("case", cpp, python)
+    groups = {
+        "C++ repeat": cpp["repeat"],
+        "C++ reset_included": cpp["reset_included"],
+        "Python repeat": python,
+        "Python reset_included": python["reset_included"],
+    }
+    for name, group in groups.items():
+        group["classification"] = "NATIVE_REFUSED"
+        with pytest.raises(ValueError, match="requires CANDIDATE_ONLY") as error:
+            imgproc_live.require_candidate_only("case", cpp, python)
+        assert str(error.value).endswith(name)
+        group["classification"] = "CANDIDATE_ONLY"
+
+
+def test_live_timing_overrides_use_shared_protocol(monkeypatch):
+    monkeypatch.setattr(sys, "argv", [
+        "imgproc_live.py",
+        "--prefix", "/tmp/prefix",
+        "--case", "resize-0000",
+        "--warmup", "7",
+        "--iter", "13",
+        "--benchmark-samples", "2",
+        "--baseline", "none",
+        "--output", "/tmp/report.json",
+    ])
+    received = {}
+    monkeypatch.setattr(imgproc_live, "run_live", lambda *args, **kwargs: received.update(kwargs))
+    imgproc_live.main()
+    assert (received["warmup"], received["measurement"], received["samples"]) == (7, 13, 2)
+    assert received["baseline"] == "none"
+
+
+def test_installed_benchmark_disables_native_comparison(tmp_path, monkeypatch):
+    package = tmp_path / "share/flagcv/benchmark/imgproc"
+    package.mkdir(parents=True)
+    (package / "live-install.json").touch()
+    monkeypatch.setenv("FLAGCV_IMGPROC_PREFIX", str(tmp_path))
+    options = {"benchmark_profile": "default", "benchmark_samples": 3, "baseline": "none"}
+    config = SimpleNamespace(getoption=options.get, _evaluation=SimpleNamespace(calls=0))
+    request = SimpleNamespace(config=config)
+    case = "resize-0000"
+
+    def run(command, **kwargs):
+        assert command[command.index("--baseline") + 1] == "none"
+        report = dict(
+            status="PASS", baseline="none", python_timing_protocol="fixture",
+            rows=[dict(
+                case=case, fixture={"data": case},
+                python=dict(classification="CANDIDATE_ONLY", event_us={"flagcv": 2},
+                            pairs=[{"flagcv": 2}]),
+            )],
+        )
+        (tmp_path / "imgproc.json").write_text(json.dumps(report))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    report = run_installed(request, tmp_path, [case], verify_only=False)
+    row, = benchmark_details("resize", report)[0]["result"]
+    assert row["native_status"] == "disabled"
+    assert row["formal_status"] == "disabled"
+    assert row["formal_source"] is None and row["reference_target"] is None
+    assert row["latency_base"] is None and row["speedup"] is None
+
+
+def test_imgproc_case_list_comes_from_shared_manifest():
+    cases = benchmark_cases("warpPerspective")
+    assert cases
+    assert all(row["config"]["op_name"] == "warpPerspective" for row in cases)
+    assert all(row["case_id"].startswith("perspective-") for row in cases)
+
+
+def test_shared_event_measurement_and_protocol(monkeypatch):
+    from helpers.benchmark_protocol import (
+        PROFILES, event_protocol, measure_event_ms,
+    )
+
+    profile = PROFILES["default"]
+    assert event_protocol(profile, profile.warmup_ms, 100) == profile.name
+    assert event_protocol(profile, 7, 13) == (
+        "triton-do-bench-no-graph-7ms-warmup-13ms-median"
+    )
+
+    def do_bench(call, *, warmup, rep, return_mode):
+        assert (warmup, rep, return_mode) == (7, 13, "median")
+        call()
+        return 2.5
+
+    testing = pytest.importorskip("triton.testing")
+    monkeypatch.setattr(testing, "do_bench", do_bench)
+    assert measure_event_ms(lambda: None, 7, 13) == 2.5

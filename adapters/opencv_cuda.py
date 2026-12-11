@@ -129,4 +129,46 @@ class PreparedOperation:
 
 
 def prepare(op_name, args):
+    if op_name == "inRange":
+        return PreparedRange(args)
     return PreparedOperation(op_name, args)
+
+
+class PreparedRange:
+    """OpenCV CUDA inRange on equivalent caller-owned device views."""
+
+    def __init__(self, args):
+        import cv2
+        import torch
+        from workloads.extended import BOUNDS
+
+        src, self.dst, _ = args
+        if src.device.type != "cuda" or torch.version.hip:
+            raise ValueError("OpenCV CUDA inRange requires NVIDIA CUDA tensors")
+        if src.ndim != 3 or src.shape[-1] != 3 or self.dst.shape != src.shape[:2]:
+            raise ValueError("OpenCV CUDA inRange expects HWC C3 input and a C1 mask")
+        if (src.dtype not in (torch.uint8, torch.float32) or self.dst.dtype != torch.uint8
+                or src.device != self.dst.device or not src.is_contiguous() or not self.dst.is_contiguous()):
+            raise ValueError("OpenCV CUDA inRange requires packed U8/F32 input and a packed U8 mask")
+        self.args = args
+        self.version = cv2.__version__
+        self.native = cv2.cuda.inRange
+        self.lo, self.hi = BOUNDS[str(src.dtype).split(".")[-1]]
+        self.owner = torch.cuda.current_stream(src.device)
+        depth = cv2.CV_8U if src.dtype == torch.uint8 else cv2.CV_32F
+        with torch.cuda.device(src.device):
+            cv2.cuda.setDevice(src.device.index)
+            self.stream = cv2.cuda.wrapStream(self.owner.cuda_stream)
+            self.src_view = cv2.cuda.createGpuMatFromCudaMemory(
+                *src.shape[:2], cv2.CV_MAKETYPE(depth, 3), src.data_ptr(), src.stride(0)*src.element_size())
+            self.dst_view = cv2.cuda.createGpuMatFromCudaMemory(
+                *self.dst.shape, cv2.CV_8U, self.dst.data_ptr(), self.dst.stride(0))
+
+    def __call__(self, *_inputs):
+        result = self.native(self.src_view, self.lo, self.hi, self.dst_view, self.stream)
+        if result.cudaPtr() != self.dst.data_ptr():
+            raise RuntimeError("OpenCV CUDA replaced the preallocated mask")
+        return self.dst
+
+    def close(self):
+        self.src_view = self.dst_view = None

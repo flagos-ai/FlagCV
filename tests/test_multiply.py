@@ -5,8 +5,9 @@ from functools import partial
 import pytest
 
 from helpers.correctness import check
-from helpers.tolerance import assert_exact, assert_relative_close
-from workloads.multiply import CORRECTNESS_CASES, OP_NAME, case_id, make_inputs
+from helpers.tolerance import assert_float32_arithmetic_regression, assert_output_close
+from workloads.multiply import CORRECTNESS_CASES, FP32_REGRESSION, OP_NAME, case_id, make_inputs
+
 
 @pytest.mark.multiply
 @pytest.mark.parametrize(
@@ -17,7 +18,7 @@ def test_multiply(
     shape, dtype, fixed_inputs, candidate, native_reference, pytestconfig
 ):
     case = (shape, dtype, fixed_inputs)
-    assert_output = assert_exact if dtype == "uint8" else assert_relative_close
+    compare = assert_float32_arithmetic_regression if case == FP32_REGRESSION else assert_output_close
     check(
         OP_NAME,
         partial(make_inputs, case),
@@ -25,5 +26,5 @@ def test_multiply(
         native_reference,
         pytestconfig,
         source_count=2,
-        assert_output=assert_output,
+        assert_output=compare,
     )

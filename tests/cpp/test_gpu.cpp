@@ -137,6 +137,40 @@ void check_case(flagcv::Handle& handle, Op op, int depth, int channels, int rows
   }
 }
 
+void arithmetic_fp32_regressions(flagcv::Handle& handle) {
+  const Stream stream;
+  Image a(1, 4, CV_32F, 1, 1, 3), b(1, 4, CV_32F, 2, 1, 5);
+  Image dst(1, 4, CV_32F, 3, 1, 7);
+  const std::array<float, 4> lhs{1.0f, -1.0f, 1e-8f, 17.0f};
+  std::copy(lhs.begin(), lhs.end(), a.pixels().ptr<float>());
+  a.upload(stream.value);
+  struct Case { Op op; std::array<float, 4> rhs; double scale; };
+  const Case cases[] = {
+      {Op::add, {-0.99999994f, 1.0f, 2e-8f, -17.0f}, 1},
+      {Op::subtract, {0.99999994f, -1.0f, -2e-8f, 17.0f}, 1},
+      {Op::multiply, {2e-6f, -3.0f, 0.25f, -2e-8f}, -0.25},
+      {Op::multiply, {2e-6f, -3.0f, 0.25f, -2e-8f}, 0.75},
+  };
+  for (const auto& item : cases) {
+    std::copy(item.rhs.begin(), item.rhs.end(), b.pixels().ptr<float>());
+    b.upload(stream.value);
+    dst.host.setTo(53);
+    dst.upload(stream.value);
+    cv::Mat expected;
+    reference(item.op, a.pixels(), b.pixels(), expected, 0, {}, item.scale);
+    call(item.op, handle, a.view(), b.view(), dst.view(), stream.value, 0, {}, item.scale);
+    const auto received = dst.download(stream);
+    const auto actual = received(dst.roi);
+    for (int x = 0; x < expected.cols; ++x) {
+      const double ref = expected.at<float>(0, x);
+      const double bound = float32_arithmetic_atol + float32_arithmetic_rtol * std::abs(ref);
+      require(within_error(actual.at<float>(0, x), ref, bound),
+              std::string(name(item.op)) + " directed FP32 arithmetic differs");
+    }
+    check_guards(dst, received, {});
+  }
+}
+
 template <typename Function>
 void rejected(Function function, const char* what) {
   try {
@@ -338,6 +372,7 @@ void cases(flagcv::Handle& handle) {
     check_case(handle, Op::flip, CV_8U, 3, 19, 1, Mask::none, Alias::none, false, code);
   }
   check_case(handle, Op::flip, CV_64F, 4, 1, 1, Mask::none, Alias::lhs, false, -2);
+  arithmetic_fp32_regressions(handle);
   check_case(handle, Op::multiply, CV_32F, 1, 19, 67, Mask::none, Alias::none, true, -0.25);
   check_case(handle, Op::multiply, CV_32F, 1, 17, 67, Mask::none, Alias::none, true, 0.75);
   // The NVIDIA launch folds rows into grid Z when CUDA's Y limit is reached.

@@ -7,9 +7,11 @@ from statistics import median
 
 import pytest
 
-from conftest import emit
+from conftest import emit, emit_case_list
 from helpers.baseline import comparison, external_result, read_json, summarize
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES, STATEFUL_PROTOCOL
+from helpers.benchmark_protocol import (
+    MEASUREMENT_MS, PROFILES, STATEFUL_PROTOCOL, event_protocol, measure_event_ms,
+)
 from helpers.launch_boundary import CURRENT_STREAM_OUT
 from workloads.core import python_cases
 
@@ -22,11 +24,8 @@ def _measure_ms(candidate, args, *, warmup_ms=PROFILES["default"].warmup_ms,
     if device.type == "cpu":
         pytest.fail("Device timing requires an accelerator")
 
-    from triton.testing import do_bench
-
     with torch.get_device_module(device).device(device):
-        return do_bench(lambda: candidate(*args), warmup=warmup_ms,
-                        rep=measurement_ms, return_mode="median")
+        return measure_event_ms(lambda: candidate(*args), warmup_ms, measurement_ms)
 
 
 def _profile(config, case_id, candidate, build):
@@ -59,6 +58,12 @@ def _profile(config, case_id, candidate, build):
         ), "Profile did not execute its candidate"
 
 
+def _destination_index(op_name):
+    from workloads.extended import EXTENDED
+
+    return 1 if op_name in (*EXTENDED, "bitwise_not", "flip") else 2
+
+
 def _prepare_baseline(op_name, args, vendor):
     import torch
 
@@ -66,7 +71,7 @@ def _prepare_baseline(op_name, args, vendor):
         raise ValueError("OpenCV CUDA baseline requires NVIDIA")
     from adapters.opencv_cuda import prepare
 
-    dst_index = 1 if op_name in ("bitwise_not", "flip") else 2
+    dst_index = _destination_index(op_name)
     baseline_args = list(args)
     baseline_args[dst_index] = torch.empty_like(args[dst_index])
     baseline_args = tuple(baseline_args)
@@ -80,23 +85,24 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
     from helpers.correctness import poison_output
     from helpers.tolerance import (
         assert_bitwise_equal,
-        assert_exact,
-        assert_relative_close,
+        assert_output_close,
     )
     from reference import get_reference
 
-    dst_index = 1 if op_name in ("bitwise_not", "flip") else 2
+    dst_index = _destination_index(op_name)
     sources, dst, extra = args[:dst_index], args[dst_index], args[dst_index + 1 :]
     snapshots = tuple(source.clone() for source in sources)
     expected = torch.empty_like(dst)
     reference_args = tuple(source.clone() for source in snapshots)
     get_reference(op_name, dst.device)(*reference_args, expected, *extra)
-    if op_name == "flip":
+    if op_name == "findContours":
+        from reference._extended import check_contours
+
+        compare = partial(check_contours, shape=sources[0].shape)
+    elif op_name in ("bitwise_and", "bitwise_or", "bitwise_not", "flip"):
         compare = assert_bitwise_equal
-    elif dst.dtype == torch.uint8:
-        compare = assert_exact
     else:
-        compare = assert_relative_close
+        compare = assert_output_close
 
     scope = (
         torch.get_device_module(dst.device).device(dst.device)
@@ -119,14 +125,12 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
                     source.copy_(snapshot)
                 else:
                     assert_bitwise_equal(source, snapshot)
-    if baseline is not None:
-        compare(dst, baseline_args[dst_index])
 
 
 def _mutated_inputs(op, args):
     if not args or not hasattr(args[0], "data_ptr"):
         return []
-    dst_index = 1 if op in ("bitwise_not", "flip") else 2
+    dst_index = _destination_index(op)
     dst = args[dst_index]
     return [source for source in args[:dst_index] if source.data_ptr() == dst.data_ptr()][:1]
 
@@ -197,11 +201,7 @@ def _time_case(config, op_name, candidate, args, row):
     warmup = profile.warmup_ms if warmup is None else warmup
     measurement = config.getoption("iter") or MEASUREMENT_MS
     mutated = _mutated_inputs(op_name, args)
-    protocol = profile.name
-    if mutated:
-        protocol = STATEFUL_PROTOCOL
-    elif warmup != profile.warmup_ms or measurement != MEASUREMENT_MS:
-        protocol = f"triton-do-bench-no-graph-{warmup}ms-warmup-{measurement}ms-median"
+    protocol = STATEFUL_PROTOCOL if mutated else event_protocol(profile, warmup, measurement)
     native_mode = config.getoption("baseline")
     vendor = getattr(getattr(config, "_flagcv_runtime", None), "vendor", "cpu")
     baseline, baseline_args = None, None
@@ -215,7 +215,10 @@ def _time_case(config, op_name, candidate, args, row):
     baseline_version = None
     native_comparator = None
     prepare_native = None
-    if native_mode == "opencv-cuda" or (native_mode == "auto" and vendor == "nvidia"):
+    if op_name in ("findContours", "blobFromImagesWithParams"):
+        if native_mode != "none":
+            native_reason = "no equivalent same-stream GPU implementation for the declared output and semantics"
+    elif native_mode == "opencv-cuda" or (native_mode == "auto" and vendor == "nvidia"):
         if not mutated:
             native_comparator = "opencv_cuda_live"
             prepare_native = partial(_prepare_baseline, op_name, args, vendor)
@@ -313,20 +316,7 @@ def run(request, config, *, op_name, make_inputs):
     rows = [row for _, row in inventory]
     state = config._evaluation
     if config.getoption("list_cases"):
-        emit(
-            config,
-            {
-                "schema_version": "flaggems.benchmark-case-list/v2",
-                "benchmarks": [
-                    {
-                        "op_name": op_name,
-                        "level": "core",
-                        "phase": "timing",
-                        "cases": rows,
-                    }
-                ],
-            },
-        )
+        emit_case_list(config, op_name, rows)
         return
 
     selected = getattr(config, "_flagcv_selected_cases", set())

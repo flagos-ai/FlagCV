@@ -25,7 +25,8 @@ and set `FLAGCV_BUILD_TESTS=OFF` and `FLAGCV_BUILD_BENCHMARKS=OFF`.
 
 ## Device Tests
 
-Choose one backend and the matching [validated toolchain](operators.md#hardware-support).
+Choose one of the [validated backends](operators.md#hardware-support) and its
+toolchain below.
 Use separate build directories and caches for different backends.
 
 | Backend | SDK setup | CMake test option | CTest label |
@@ -36,13 +37,13 @@ Use separate build directories and caches for different backends.
 
 ### NVIDIA environment
 
-Use the exact `flagtree-nvidia` version in the support table. The NVIDIA provider
-requires that distribution and its bundled Triton 3.6.0. Install the wheel in a
-separate directory and make it visible to the compiler process. Set
-`FLAGTREE_VERSION` to the version listed for NVIDIA.
+The validated H100 and H20 (SM90) setup uses CUDA Toolkit 12.8.93. The NVIDIA
+provider requires the exact `flagtree-nvidia` release shown below and its
+bundled Triton 3.6.0. Install the wheel in a separate directory and make it
+visible to the compiler process.
 
 ```bash
-: "${FLAGTREE_VERSION:?Set FLAGTREE_VERSION from the NVIDIA entry in operators.md}"
+FLAGTREE_VERSION=0.7.1.dev20261125
 python -m pip install --no-deps --target /opt/flagcv-flagtree \
   --index-url https://resource.flagos.net/repository/flagos-pypi-daily/simple/ \
   "flagtree-nvidia==$FLAGTREE_VERSION"
@@ -58,9 +59,17 @@ test device, for example by GPU UUID.
 ### AMD and Hygon environments
 
 Activate the ROCm or DTK environment and its compatible FlagTree installation.
+Use the versions validated for your device.
+
+| Device | SDK | FlagTree |
+| --- | --- | --- |
+| W7900D (`gfx1100`, wave32) | ROCm 7.2.4 | `0.7.0+amd3.6` |
+| BW1000 (`gfx936`, wave64) | DTK 26.04 | `0.7.0+hcu3.6` |
+| BW1101 (`gfx938`, wave64) | DTK 26.10 | `0.7.1a1+hcu3.6` |
+
 Both backends use their SDK's `hip::host` CMake target and a Triton target in
-`hip:<architecture>:<wave-width>` form. Use the backend name from the table
-when constructing a `Handle` or setting `GEMS_VENDOR`. Select the device with
+`hip:<architecture>:<wave-width>` form. Use `amd` or `hygon` when constructing
+a `Handle` or setting `GEMS_VENDOR`. Select the device with
 the SDK's device visibility settings, for example `HIP_VISIBLE_DEVICES`.
 
 ### Build and run
@@ -100,21 +109,31 @@ multi-GPU system, check SDK device restoration and `setDevice()` switching.
 
 ## Numerical Accuracy
 
-Correctness tests use OpenCV CPU implementations as the reference unless
-otherwise specified. Python uses `cv2` via `reference/<op>.py`. C++ tests use
-the corresponding `cv::Mat` operations.
+Correctness tests and benchmark preflight checks use OpenCV CPU by default.
+Python uses the `cv2` reference and C++ uses the corresponding `cv::Mat`
+operation. Record the OpenCV version, build and CPU dispatch settings with
+the evidence. The [shared tolerance file](../helpers/tolerance.json) supplies
+the same floating-point thresholds to Python and C++.
 
 | Rule | Scope |
 | --- | --- |
-| Exact integer output | 8U and 16U add, subtract and multiply. New integer and interpolation modes start with exact matching. |
-| Bit-for-bit storage | AND, NOT and flip, including floating-point sign bits and NaN payloads. |
-| Elementwise floating-point comparison | Arithmetic 32F uses `atol=0, rtol=1e-5`. 16F uses `atol=0, rtol=1e-4`. The error must satisfy `abs(actual - expected) <= atol + rtol * abs(expected)`. Check infinity signs and NaN positions separately. |
-| Rounding exceptions | A one-LSB tolerance requires a documented operator, parameter set, input range and reproducible rounding difference. No one-LSB exceptions are currently declared. |
-| Structured output | The operator defines the comparison method and coverage for empty outputs, ties and ordering. |
+| Exact | Integer, boolean, mask and index outputs, including the 8U mask from `inRange`. |
+| Bit-exact | Bitwise operators, flip, nearest-neighbor sampling, channel copies, and `copyMakeBorder` and `threshold` outputs. Masked-out pixels, untouched storage and read-only inputs also retain their bits. |
+| Elementwise floating-point bound | `abs(actual - reference) <= epsilon * max(1, abs(reference))`. Use `1e-4` for FP16 and FP32, and `4e-12` for FP64. NaNs must occur at the same positions and infinities must have matching signs. |
+| Structured equivalence | `findContours` checks the vertices and hierarchy after normalization. |
 
-Python and C++ use [tolerance.json](../helpers/tolerance.json) for floating-point
-thresholds. Tests check masked-out pixels, bytes outside the ROI and read-only
-inputs independently, byte for byte.
+Choose the rule using the **output** dtype and the operation's semantics.
+FP32 blob output uses the floating-point bound even for integer inputs. The
+bound applies to each element. Tests independently verify border selection,
+sampling coordinates, rounding, saturation and mask behavior.
+
+Directed add, subtract and multiply fixtures retain the FP32 relative bound
+of `1e-5` with zero absolute tolerance. They exercise cancellation, near-zero
+results and non-unit C++ multiply scales. Other directed checks cover resize
+interpolation, the affine cubic fringe and large-magnitude color conversion.
+A one-LSB integer or one-ULP floating-point exception requires a documented,
+reproducible rounding difference tied to the operator and input domain. The
+common rules currently apply without either exception.
 
 ### UINT16 multiplication
 
@@ -123,6 +142,41 @@ mathematical reference that widens both operands to 32-bit unsigned integers and
 checks for exactly `min(a * b, 65535)`. Other validated extents use the OpenCV CPU
 reference with optimizations disabled. See `multiply_u16_saturation` in the
 [C++ device tests](../tests/cpp/test_gpu.cpp).
+
+### Prepared Imgproc references
+
+The device profile includes resize, warpaffine, cvtcolor, projective,
+border_threshold and spatial_filters targets. Projective covers both
+warpPerspective and remap. Border/threshold and spatial tests each cover
+both operators in the family.
+
+Core Python geometry tests use 48 regular cases covering the interpolation
+and border pairs in both operators, plus directed regressions. CTest uses
+the C++ projective smoke matrix and keeps the public API contract checks.
+For Comprehensive validation, configure with
+`-DFLAGCV_TEST_COMPREHENSIVE=ON` or pass `--comprehensive` to
+`tools/check_merge.py` to run the full C++ projective matrix. Use the
+[benchmark diagnostics](benchmark.md#prepared-imgproc) when compiler or
+profiler evidence is needed.
+
+Use OpenCV 5.0.0 with an SSE3 baseline, empty CPU_DISPATCH and IPP disabled
+for the directed geometry and filter oracles. Different CPU dispatch paths
+can change sampling ties and accumulation order.
+
+The directed color conversion fixtures check an additional bound based on
+the largest absolute input component and the reference output. Geometry
+fixtures exercise CPU sampling coordinates and borders separately from
+floating-point accuracy.
+
+The integer half-weight `filter2D` fixtures use an independent ties-to-even
+reference for 8U at 13×13 and 17×17 and 16U at 9×9 and 11×11. They exercise
+exact half-integer ties that may fall on either side of a rounding boundary
+in OpenCV's DFT route. Separate directed tests cover large coefficients,
+cancellation and saturation. Six 9×9 and 13×13 cases use general floating
+coefficients and compare directly with OpenCV CPU. The randomized test uses an independent exact
+binary64 sum with power-of-two fractions for 9×9 and 13×13 kernels, covering
+all 13 supported depth pairs, C1–C4, packed and pitched views, and extreme
+integer inputs. See [Spatial Filters](spatial-filters.md) for the support scope.
 
 ## Installation and Integration Testing
 
@@ -142,6 +196,10 @@ fi
 python tools/check_merge.py --profile "$BACKEND" --opencv-dir "$OpenCV_DIR" \
   --output "/tmp/flagcv-$BACKEND" "${profile_args[@]}"
 ```
+
+Add `--prepared-imgproc` to include the
+[installed Imgproc benchmark](benchmark.md#prepared-imgproc). For HIP, pass
+the selected GPU's physical UUID with `--device-uuid`.
 
 For changes to installed compiler dependencies, check recompilation after
 modifying the shared dependency in the relocated package and restarting the

@@ -300,7 +300,8 @@ int main(int argc, char** argv) {
     require(static_cast<bool>(out), "cannot open benchmark output");
     out << "# device=" << properties.name << ",backend=" FLAGCV_BENCHMARK_VENDOR
         << ",ordinal=" << device << ",pci_bus=" << pci_bus << ",driver_api=" << driver
-        << ",runtime_api=" << runtime << ",opencv=" << CV_VERSION
+        << ",runtime_api=" << runtime << ",opencv=" << cv::getVersionString()
+        << ",opencv_headers=" << CV_VERSION
         << ",protocol=flagcv-cpp-single-stream-event-and-api/1,samples=" << samples << '\n'
         << "case_id,op,height,width,depth,channels,layout,flip_code,input_domain,api,"
            "validated_against_opencv_cpu,native_status,device_us,device_samples_us,api_us,"

@@ -15,6 +15,7 @@ include(CTest)
 
 option(BUILD_SHARED_LIBS "Build the relocatable FlagCV shared runtime" ON)
 option(FLAGCV_BUILD_TESTS "Build FlagCV tests" ${BUILD_TESTING})
+option(FLAGCV_TEST_COMPREHENSIVE "Run the full C++ projective matrix in CTest" OFF)
 option(FLAGCV_BUILD_BENCHMARKS "Build FlagCV C++ benchmarks" OFF)
 option(FLAGCV_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 
@@ -33,7 +34,7 @@ function(flagcv_enable_warnings target)
   endif()
 endfunction()
 
-install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv")
+install(FILES LICENSE THIRD_PARTY_LICENSES.txt DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv")
 
 add_subdirectory(src)
 add_subdirectory(backends)
@@ -47,6 +48,9 @@ install(DIRECTORY kernels/common/
 install(DIRECTORY compiler/
   DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/compiler"
   FILES_MATCHING PATTERN "*.py" PATTERN "__pycache__" EXCLUDE)
+install(DIRECTORY tables/cvtcolor/
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/tables/cvtcolor"
+  FILES_MATCHING PATTERN "*.bin")
 
 configure_package_config_file(
   cmake/FlagCVConfig.cmake.in
@@ -79,4 +83,11 @@ if(FLAGCV_BUILD_TESTS OR FLAGCV_BUILD_BENCHMARKS)
   foreach(vendor IN ITEMS nvidia amd hygon)
     add_subdirectory(backends/${vendor}/validation)
   endforeach()
+endif()
+
+set(FLAGCV_BENCHMARK_IMGPROC_BACKEND "" CACHE STRING "Build live Imgproc benchmarks for nvidia, amd or hygon")
+if(FLAGCV_BUILD_BENCHMARKS AND FLAGCV_BENCHMARK_IMGPROC_BACKEND)
+  add_subdirectory(benchmark/imgproc)
+  install(FILES benchmark/imgproc_live.py DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/benchmark")
+  install(FILES helpers/benchmark_protocol.py helpers/tolerance.py helpers/tolerance.json DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/helpers")
 endif()
