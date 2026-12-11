@@ -16,6 +16,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,9 @@ const std::pair<int, flagcv::Border> borders[] = {
 };
 
 #ifndef FLAGCV_TEST_HIP
+using NativeCall =
+    std::function<double(const cv::cuda::GpuMat&, cv::cuda::GpuMat&)>;
+
 cv::cuda::GpuMat external(const Image& image) {
   auto view = image.view();
   return {view.height(), view.width(), image.host.type(), view.data(),
@@ -113,9 +117,9 @@ Times measure(const Call& work, const NativeStream& stream,
 }
 
 void timing(const std::string& id, const Image& src, const Image& dst,
-            const Image& baseline, const cv::Mat& expected,
+            const cv::Mat& expected,
             const NativeStream& stream, const Events* events,
-            const Call& candidate, const Call& other, cv::cuda::GpuMat& output,
+            const Call& candidate, const NativeCall& native,
             bool bitwise, double scalar = no_scalar, bool host_result = false) {
   validate_candidate(id, src, dst, expected, stream, candidate, bitwise,
                      scalar);
@@ -125,7 +129,15 @@ void timing(const std::string& id, const Image& src, const Image& dst,
   }
   bool native_admitted = live::baseline_enabled();
   std::string category = native_admitted ? "COMPARABLE" : "CANDIDATE_ONLY";
+  std::optional<Image> baseline;
+  cv::cuda::GpuMat input, output;
+  const Call other = [&] { return native(input, output); };
   if (native_admitted) {
+    const auto& roi = dst.roi;
+    baseline.emplace(roi.height, roi.width, dst.host.type(), roi.x, roi.y,
+                     dst.host.cols - roi.x - roi.width);
+    input = external(src);
+    output = external(*baseline);
     const auto* pointer = output.data;
     try {
       const auto scalar_cuda = other();
@@ -136,7 +148,7 @@ void timing(const std::string& id, const Image& src, const Image& dst,
         native_admitted = false;
       } else if ((!std::isnan(scalar) && scalar_cuda != scalar) ||
                  !flagcv_test::pixels_match(
-                     baseline.download(stream)(baseline.roi), expected,
+                     baseline->download(stream)(baseline->roi), expected,
                      bitwise)) {
         category = "SEMANTICS_DIFFER";
       }
@@ -207,9 +219,6 @@ void copy_sample(Arguments ctx, int width, int height, int depth, int channels,
       dst(height + 8, width + 16, type, 1, 3, 4);
   dst.host.setTo(cv::Scalar::all(91));
   dst.upload(ctx.stream.value);
-#ifndef FLAGCV_TEST_HIP
-  Image baseline(height + 8, width + 16, type, 1, 3, 4);
-#endif
   cv::RNG rng(872);
   initialize(src, rng);
   src.upload(ctx.stream.value);
@@ -218,16 +227,14 @@ void copy_sample(Arguments ctx, int width, int height, int depth, int channels,
   const cv::Scalar constant(2.5, 3.5, 11, 15);
   cv::copyMakeBorder(src.pixels(), expected, pad.top, pad.bottom, pad.left,
                      pad.right, cpu_border | cv::BORDER_ISOLATED, constant);
-#ifndef FLAGCV_TEST_HIP
-  auto input = external(src), output = external(baseline);
-#endif
   const auto candidate = [&] {
     flagcv::copyMakeBorder(ctx.handle, src.view(), dst.view(), pad, flag_border,
                            {2.5, 3.5, 11, 15}, nullptr, ctx.stream.value);
     return no_scalar;
   };
 #ifndef FLAGCV_TEST_HIP
-  const auto native = [&] {
+  const auto native = [&](const cv::cuda::GpuMat& input,
+                          cv::cuda::GpuMat& output) {
     cv::cuda::copyMakeBorder(input, output, pad.top, pad.bottom, pad.left,
                              pad.right, cpu_border, constant, ctx.native);
     return no_scalar;
@@ -239,8 +246,8 @@ void copy_sample(Arguments ctx, int width, int height, int depth, int channels,
 #ifdef FLAGCV_TEST_HIP
   timing(id, src, dst, expected, ctx.stream, candidate, true);
 #else
-  timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate,
-         native, output, true);
+  timing(id, src, dst, expected, ctx.stream, ctx.events, candidate, native,
+         true);
 #endif
 }
 
@@ -250,9 +257,6 @@ void threshold_sample(Arguments ctx, int width, int height, int depth,
   Image src(height, width, type, 2, 1, 5), dst(height, width, type, 1, 3, 4);
   dst.host.setTo(cv::Scalar::all(91));
   dst.upload(ctx.stream.value);
-#ifndef FLAGCV_TEST_HIP
-  Image baseline(height, width, type, 1, 3, 4);
-#endif
   cv::RNG rng(876);
   initialize(src, rng);
   src.upload(ctx.stream.value);
@@ -264,9 +268,6 @@ void threshold_sample(Arguments ctx, int width, int height, int depth,
   cv::Mat expected;
   const double returned =
       cv::threshold(src.pixels(), expected, cutoff, maxval, mode | automatic);
-#ifndef FLAGCV_TEST_HIP
-  auto input = external(src), output = external(baseline);
-#endif
   std::unique_ptr<DeviceMemory> scratch;
   std::size_t bytes = 0;
   if (automatic) {
@@ -284,7 +285,8 @@ void threshold_sample(Arguments ctx, int width, int height, int depth,
                              route, false, ctx.stream.value);
   };
 #ifndef FLAGCV_TEST_HIP
-  const auto native = [&] {
+  const auto native = [&](const cv::cuda::GpuMat& input,
+                          cv::cuda::GpuMat& output) {
     return cv::cuda::threshold(input, output, cutoff, maxval, mode | automatic,
                                ctx.native);
   };
@@ -296,8 +298,8 @@ void threshold_sample(Arguments ctx, int width, int height, int depth,
   timing(id, src, dst, expected, ctx.stream, candidate, true, returned,
          automatic != 0);
 #else
-  timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate,
-         native, output, true, returned, automatic != 0);
+  timing(id, src, dst, expected, ctx.stream, ctx.events, candidate, native,
+         true, returned, automatic != 0);
 #endif
 }
 
@@ -308,17 +310,11 @@ void spatial_sample(Arguments ctx, int width, int height, int depth,
   Image src(height, width, type, 2, 1, 5), dst(height, width, type, 1, 3, 4);
   dst.host.setTo(cv::Scalar::all(91));
   dst.upload(ctx.stream.value);
-#ifndef FLAGCV_TEST_HIP
-  Image baseline(height, width, type, 1, 3, 4);
-#endif
   cv::RNG rng(879);
   initialize(src, rng);
   src.upload(ctx.stream.value);
   const auto dtype = flagcv_test::depth_for(depth);
   const auto [cpu_border, flag_border] = borders[border];
-#ifndef FLAGCV_TEST_HIP
-  auto input = external(src), output = external(baseline);
-#endif
   const auto id = std::string(gaussian ? "gauss" : "filter") + "-" +
                   std::to_string(width) + "-" + std::to_string(height) + "-" +
                   std::to_string(type) + "-" + std::to_string(kernel) + "-" +
@@ -350,7 +346,8 @@ void spatial_sample(Arguments ctx, int width, int height, int depth,
       return no_scalar;
     };
 #ifndef FLAGCV_TEST_HIP
-    const auto native = [&] {
+    const auto native = [&](const cv::cuda::GpuMat& input,
+                            cv::cuda::GpuMat& output) {
       if (!native_plan)
         native_plan = cv::cuda::createGaussianFilter(
             type, type, {kernel, kernel}, 0, 0, cpu_border, cpu_border);
@@ -361,8 +358,8 @@ void spatial_sample(Arguments ctx, int width, int height, int depth,
 #ifdef FLAGCV_TEST_HIP
     timing(id, src, dst, expected, ctx.stream, candidate, false);
 #else
-    timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate,
-           native, output, false);
+    timing(id, src, dst, expected, ctx.stream, ctx.events, candidate, native,
+           false);
 #endif
   } else {
     cv::Mat coefficients(kernel, kernel, CV_64F);
@@ -379,7 +376,8 @@ void spatial_sample(Arguments ctx, int width, int height, int depth,
       return no_scalar;
     };
 #ifndef FLAGCV_TEST_HIP
-    const auto native = [&] {
+    const auto native = [&](const cv::cuda::GpuMat& input,
+                            cv::cuda::GpuMat& output) {
       if (!native_plan)
         native_plan = cv::cuda::createLinearFilter(type, type, coefficients,
                                                    {-1, -1}, cpu_border);
@@ -390,8 +388,8 @@ void spatial_sample(Arguments ctx, int width, int height, int depth,
 #ifdef FLAGCV_TEST_HIP
     timing(id, src, dst, expected, ctx.stream, candidate, false);
 #else
-    timing(id, src, dst, baseline, expected, ctx.stream, ctx.events, candidate,
-           native, output, false);
+    timing(id, src, dst, expected, ctx.stream, ctx.events, candidate, native,
+           false);
 #endif
   }
 }

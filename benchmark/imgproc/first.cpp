@@ -218,7 +218,8 @@ void run(const Case& item, Handle& handle, const flagcv_test::Stream& stream,
     return;
   }
   const auto candidate_only = [&](const std::string& reason) {
-    std::cout << item.id << ",BASELINE_REFUSED," << std::quoted(reason) << "\n";
+    if (!reason.empty())
+      std::cout << item.id << ",BASELINE_REFUSED," << std::quoted(reason) << "\n";
     for (int i = 0; i < kSamples; ++i) {
       const auto f = measure(actual, native, *events);
       std::cout << item.id << ",CANDIDATE_ONLY," << i << ",F," << f.wall << ",,"
@@ -226,7 +227,7 @@ void run(const Case& item, Handle& handle, const flagcv_test::Stream& stream,
     }
   };
   if (!live::baseline_enabled()) {
-    candidate_only("native timing disabled");
+    candidate_only({});
     return;
   }
   if (!bayer_input_aligned(item, input_view)) {

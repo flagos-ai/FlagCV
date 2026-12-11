@@ -68,6 +68,26 @@ def test_cpp_hip_allows_host_only_wall_timings():
         hip_cpp_samples("case", samples + "\nHIPPERF,case,repeat,0,25,100,3,nan", "default")
 
 
+def test_candidate_only_constraint_checks_every_timing_group():
+    cpp = {name: {"classification": "CANDIDATE_ONLY"}
+           for name in ("repeat", "reset_included")}
+    python = {"classification": "CANDIDATE_ONLY",
+              "reset_included": {"classification": "CANDIDATE_ONLY"}}
+    imgproc_live.require_candidate_only("case", cpp, python)
+    groups = {
+        "C++ repeat": cpp["repeat"],
+        "C++ reset_included": cpp["reset_included"],
+        "Python repeat": python,
+        "Python reset_included": python["reset_included"],
+    }
+    for name, group in groups.items():
+        group["classification"] = "NATIVE_REFUSED"
+        with pytest.raises(ValueError, match="requires CANDIDATE_ONLY") as error:
+            imgproc_live.require_candidate_only("case", cpp, python)
+        assert str(error.value).endswith(name)
+        group["classification"] = "CANDIDATE_ONLY"
+
+
 def test_live_timing_overrides_use_shared_protocol(monkeypatch):
     monkeypatch.setattr(sys, "argv", [
         "imgproc_live.py",
@@ -112,6 +132,8 @@ def test_installed_benchmark_disables_native_comparison(tmp_path, monkeypatch):
     report = run_installed(request, tmp_path, [case], verify_only=False)
     row, = benchmark_details("resize", report)[0]["result"]
     assert row["native_status"] == "disabled"
+    assert row["formal_status"] == "disabled"
+    assert row["formal_source"] is None and row["reference_target"] is None
     assert row["latency_base"] is None and row["speedup"] is None
 
 

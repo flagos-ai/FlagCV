@@ -56,7 +56,8 @@ void benchmark(const Stream& stream, const Image& dst, const cv::Mat& reference,
   cv::cuda::GpuMat output;
   const Submit compare = [&] { native(output); };
   const char* classification = "CANDIDATE_ONLY";
-  if (live::baseline_enabled()) {
+  const bool baseline_enabled = live::baseline_enabled();
+  if (baseline_enabled) {
     baseline = std::make_unique<Image>(dst.roi.height, dst.roi.width, dst.host.type());
     dst.pixels().copyTo(baseline->host);
     baseline->upload(stream.value);
@@ -115,7 +116,7 @@ void benchmark(const Stream& stream, const Image& dst, const cv::Mat& reference,
       std::cout << ',';
     std::cout << '\n';
   }
-  if (transparent && !native_valid) {
+  if (transparent && baseline_enabled && !native_valid) {
     Image initial(dst.roi.height, dst.roi.width, dst.host.type());
     dst.pixels().copyTo(initial.host);
     initial.upload(stream.value);

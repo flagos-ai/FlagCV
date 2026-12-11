@@ -333,6 +333,16 @@ def hip_cpp_samples(case, raw, profile):
     return result
 
 
+def require_candidate_only(case, cpp, python):
+    reports = {f"C++ {name}": group for name, group in cpp.items()}
+    reports["Python repeat"] = python
+    if "reset_included" in python:
+        reports["Python reset_included"] = python["reset_included"]
+    for name, group in reports.items():
+        if group.get("classification") != "CANDIDATE_ONLY":
+            raise ValueError(f"{case}: --baseline none requires CANDIDATE_ONLY for {name}")
+
+
 def cpp_verified(case, raw):
     lines = raw.splitlines()
     evidence = [line for line in lines if line.startswith("VERIFY,")]
@@ -782,6 +792,8 @@ def run_live(
                 python = python_samples(
                     case, python_raw.stdout, profile, verify_only, samples=samples,
                 )
+                if baseline == "none" and not verify_only:
+                    require_candidate_only(case, cpp, python)
             except (ValueError, KeyError, TypeError) as error:
                 failed.append(case)
                 result["rows"].append(

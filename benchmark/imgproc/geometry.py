@@ -290,7 +290,9 @@ def run(row):
             candidate()
 
         pair, event = live.measure([("flagcv", reset_and_submit)], profile)
-        record["reset_included"] = dict(pairs=pair, event_us=event, ratio=None)
+        record["reset_included"] = dict(
+            classification="CANDIDATE_ONLY", pairs=pair, event_us=event, ratio=None
+        )
     return record
 
 

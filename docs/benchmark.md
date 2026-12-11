@@ -151,6 +151,9 @@ overrides work through pytest and Optest.
 
 Use `--baseline none` in pytest or the installed runner to time only
 FlagCV in Python and C++. The OpenCV CPU reference still checks correctness.
+On NVIDIA, the installed runners link OpenCV's `cudawarping`, `cudaimgproc`,
+`cudaarithm`, and `cudafilters` modules in both modes. The installed runner
+checks the OpenCV library identities in both modes.
 Installed runs use logical device zero in the process visibility environment.
 Select the physical GPU through that environment and supply the UUID on HIP.
 The installed runner has no pytest `--profile-only` mode.

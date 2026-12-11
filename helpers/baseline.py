@@ -196,7 +196,9 @@ def comparison(native_status, native_speedup, external):
         status = ("raw_only" if raw is not None
                   else "incomparable" if external["base_miss_reason"] in incompatible else "missing")
         source, speedup = "nv_baseline", None
-    target = 0.90 if source == "origin" else 0.80
+        if status == "missing" and native_status == "disabled":
+            status, source = "disabled", None
+    target = None if source is None else 0.90 if source == "origin" else 0.80
 
     return {
         "formal_status": status, "formal_speedup": speedup, "formal_source": source,
