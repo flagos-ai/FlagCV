@@ -32,7 +32,9 @@ void fill_bytes(cv::Mat& image, cv::RNG& rng) {
 }
 
 void inputs(Op op, cv::Mat image, cv::RNG& rng) {
-  if (arithmetic(op) && (image.depth() == CV_16F || image.depth() == CV_32F)) {
+  if (op == Op::max && (image.depth() == CV_32F || image.depth() == CV_64F)) {
+    rng.fill(image, cv::RNG::UNIFORM, -13.0, 17.0);
+  } else if (arithmetic(op) && (image.depth() == CV_16F || image.depth() == CV_32F)) {
     cv::Mat values(image.size(), CV_MAKETYPE(CV_32F, image.channels()));
     rng.fill(values, cv::RNG::UNIFORM, -13.0, 17.0);
     auto* first = values.ptr<float>();
@@ -298,7 +300,57 @@ void shared_semantic_vectors(flagcv::Handle& handle) {
   }
 }
 
+template <typename T>
+void extrema_special_values(flagcv::Handle& handle, Op op, int depth, bool maximum) {
+  const T nan = std::numeric_limits<T>::quiet_NaN();
+  const T inf = std::numeric_limits<T>::infinity();
+  const T next = std::nextafter(T{1}, T{2});
+  const T tiny = std::numeric_limits<T>::denorm_min();
+  const T zero = maximum ? T{0} : -T{0};
+  const T comparison = maximum ? next : T{1};
+  const std::array<T, 16> lhs{nan, 2, inf, 0, -T{0}, -1, 3, -5, nan, -T{0},
+                             0, -inf, 1, next, tiny, -tiny};
+  const std::array<T, 16> rhs{1, -nan, -inf, -T{0}, 0, -2, 3, 7, -nan, -T{0},
+                             0, -inf, next, 1, 0, -T{0}};
+  const std::array<T, 16> expected{1, 2, maximum ? inf : -inf, zero, zero,
+                                  maximum ? T{-1} : T{-2}, 3, maximum ? T{7} : T{-5},
+                                  nan, -T{0}, 0, -inf, comparison, comparison,
+                                  maximum ? tiny : T{0}, maximum ? -T{0} : -tiny};
+  const auto width = static_cast<int>(lhs.size());
+  Image a(1, width, depth, 1, 1, 3);
+  Image b(1, width, depth, 2, 1, 5);
+  Image dst(1, width, depth, 3, 1, 7);
+  a.host.setTo(cv::Scalar::all(13));
+  b.host.setTo(cv::Scalar::all(17));
+  auto lhs_roi = a.pixels();
+  auto rhs_roi = b.pixels();
+  std::copy(lhs.begin(), lhs.end(), lhs_roi.ptr<T>());
+  std::copy(rhs.begin(), rhs.end(), rhs_roi.ptr<T>());
+  cv::Mat known(1, width, depth);
+  std::copy(expected.begin(), expected.end(), known.ptr<T>());
+  cv::Mat cpu;
+  reference(op, lhs_roi, rhs_roi, cpu);
+  compare(op, cpu, known);
+  if (depth == CV_32F) {
+    cv::Mat one_ulp = known.clone();
+    one_ulp.ptr<T>()[12] = maximum ? T{1} : next;
+    require(!extrema_equal<T>(one_ulp, known), "one ULP must fail exact comparison");
+  }
+
+  Stream stream(true);
+  dst.host.setTo(cv::Scalar::all(91));
+  a.upload(stream.value);
+  b.upload(stream.value);
+  dst.upload(stream.value);
+  call(op, handle, a.view(), b.view(), dst.view(), stream.value);
+  auto result = dst.download(stream);
+  compare(op, result(dst.roi), known);
+  check_guards(dst, result, {});
+}
+
 void cases(flagcv::Handle& handle) {
+  extrema_special_values<float>(handle, Op::max, CV_32F, true);
+  extrema_special_values<double>(handle, Op::max, CV_64F, true);
   multiply_u16_saturation(handle);
   shared_semantic_vectors(handle);
   // NVIDIA U8 BLOCK_X is 1024 for both pointwise and flip. Cross the tail
@@ -315,6 +367,7 @@ void cases(flagcv::Handle& handle) {
                                 CV_32S, CV_16F, CV_32F, CV_64F};
   for (const auto op : operators) {
     for (int depth : all_depths) {
+      if (op == Op::max && depth == CV_16F) continue;
       if (arithmetic(op) && depth != CV_8U && depth != CV_16U &&
           depth != CV_16F && depth != CV_32F) continue;
       for (int channels : {1, 2, 3, 4}) {
@@ -423,6 +476,7 @@ void convenience_cases(flagcv::Handle& handle, int device) {
   verify(Op::multiply, [&] { flagcv::multiply(av, bv, dv, 1.0, -1, s); });
   verify(Op::bitwise_and, [&] { flagcv::bitwise_and(av, bv, dv, mv, s); }, mv);
   verify(Op::bitwise_or, [&] { flagcv::bitwise_or(av, bv, dv, mv, s); }, mv);
+  verify(Op::max, [&] { flagcv::max(av, bv, dv, s); });
   verify(Op::bitwise_not, [&] { flagcv::bitwise_not(av, dv, mv, s); }, mv);
   verify(Op::flip, [&] { flagcv::flip(av, dv, -1, s); }, {}, -1);
 

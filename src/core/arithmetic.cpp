@@ -85,4 +85,15 @@ void multiply(const GpuMat& src1, const GpuMat& src2, const GpuMat& dst,
   multiply(detail::currentHandle(), src1, src2, dst, scale, dtype, stream);
 }
 
+void max(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+         const GpuMat& dst, Stream stream) {
+  launch_pointwise(handle, src1, src2, dst, nullptr,
+                   PointwiseMode::kMax, stream);
+}
+
+void max(const GpuMat& src1, const GpuMat& src2,
+         const GpuMat& dst, Stream stream) {
+  max(detail::currentHandle(), src1, src2, dst, stream);
+}
+
 }  // namespace flagcv

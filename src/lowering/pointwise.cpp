@@ -30,6 +30,8 @@ const char* kernel_name(PointwiseMode mode, bool masked) {
       return masked ? "bitwise_not_masked" : "bitwise_not";
     case PointwiseMode::kOr:
       return masked ? "bitwise_or_masked" : "bitwise_or";
+    case PointwiseMode::kMax:
+      return "max";
   }
   throw std::invalid_argument("unknown pointwise mode");
 }
@@ -47,6 +49,9 @@ LoweredOp lower_pointwise(const GpuMat& src1, const GpuMat& src2,
       a.depth != Depth::k16U && a.depth != Depth::k16F &&
       a.depth != Depth::k32F) {
     throw std::invalid_argument("arithmetic supports 8U, 16U, 16F and 32F");
+  }
+  if (mode == PointwiseMode::kMax && a.depth == Depth::k16F) {
+    throw std::invalid_argument("max does not support 16F");
   }
   if (scale != 1.0 &&
       (a.depth != Depth::k32F || !std::isfinite(scale) ||
@@ -101,6 +106,7 @@ LoweredOp lower_pointwise(const GpuMat& src1, const GpuMat& src2,
                                    d.row_stride == row_elements);
     if (mode != PointwiseMode::kMultiply)
       op.add_constexpr("VEC4", mode > PointwiseMode::kMultiply &&
+                                   mode != PointwiseMode::kMax &&
                                    can_pack_u8x4(a) && can_pack_u8x4(b) &&
                                    can_pack_u8x4(d));
   }

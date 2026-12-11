@@ -78,11 +78,7 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
     import torch
 
     from helpers.correctness import poison_output
-    from helpers.tolerance import (
-        assert_bitwise_equal,
-        assert_exact,
-        assert_relative_close,
-    )
+    from helpers.tolerance import assert_bitwise_equal, benchmark_comparison
     from reference import get_reference
 
     dst_index = 1 if op_name in ("bitwise_not", "flip") else 2
@@ -91,12 +87,7 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
     expected = torch.empty_like(dst)
     reference_args = tuple(source.clone() for source in snapshots)
     get_reference(op_name, dst.device)(*reference_args, expected, *extra)
-    if op_name == "flip":
-        compare = assert_bitwise_equal
-    elif dst.dtype == torch.uint8:
-        compare = assert_exact
-    else:
-        compare = assert_relative_close
+    compare = benchmark_comparison(op_name, dst.dtype)
 
     scope = (
         torch.get_device_module(dst.device).device(dst.device)
