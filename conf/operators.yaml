@@ -35,6 +35,12 @@ ops:
     labels: [unary, spatial]
     kind: spatial
     stages: [{stable: "0.1.0"}]
+  - id: bitwise_or
+    description: Compute bitwise OR between matching GPU images
+    for: [vision]
+    labels: [binary, pointwise]
+    kind: pointwise
+    stages: [{stable: "0.1.0"}]
   - id: max
     description: Compute the elementwise maximum of matching GPU images
     for: [vision]

@@ -84,7 +84,7 @@ struct LoweredOp {
  * its lowering directly.
  */
 
-enum class PointwiseMode { kAdd, kSubtract, kMultiply, kAnd, kNot, kMax = 7 };
+enum class PointwiseMode { kAdd, kSubtract, kMultiply, kAnd, kNot, kOr = 5, kMax = 7 };
 LoweredOp lower_pointwise(const GpuMat& src1, const GpuMat& src2,
                           const GpuMat& dst, const GpuMat* mask,
                           PointwiseMode mode, double scale = 1.0);
