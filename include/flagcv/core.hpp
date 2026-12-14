@@ -107,6 +107,15 @@ void bitwise_or(const GpuMat& src1, const GpuMat& src2,
 void bitwise_or(const GpuMat& src1, const GpuMat& src2,
                 const GpuMat& dst, const GpuMat& mask, Stream stream = nullptr);
 
+void bitwise_xor(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+                 const GpuMat& dst, Stream stream = nullptr);
+void bitwise_xor(Handle& handle, const GpuMat& src1, const GpuMat& src2,
+                 const GpuMat& dst, const GpuMat& mask, Stream stream = nullptr);
+void bitwise_xor(const GpuMat& src1, const GpuMat& src2,
+                 const GpuMat& dst, Stream stream = nullptr);
+void bitwise_xor(const GpuMat& src1, const GpuMat& src2,
+                 const GpuMat& dst, const GpuMat& mask, Stream stream = nullptr);
+
 }  // namespace flagcv
 
 #endif  // FLAGCV_CORE_HPP_

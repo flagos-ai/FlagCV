@@ -7,7 +7,8 @@ from operator import index
 from pathlib import Path
 
 _MODES = dict(
-    add=0, subtract=1, multiply=2, bitwise_and=3, bitwise_not=4, flip=5, bitwise_or=6
+    add=0, subtract=1, multiply=2, bitwise_and=3, bitwise_not=4, flip=5, bitwise_or=6,
+    bitwise_xor=7,
 )
 
 

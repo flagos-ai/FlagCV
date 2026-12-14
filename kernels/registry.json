@@ -44,6 +44,18 @@
       "plan": "pointwise"
     },
     {
+      "name": "bitwise_xor",
+      "source": "common/pointwise.py",
+      "function": "pointwise_kernel",
+      "plan": "pointwise"
+    },
+    {
+      "name": "bitwise_xor_masked",
+      "source": "common/pointwise.py",
+      "function": "masked_pointwise_kernel",
+      "plan": "pointwise"
+    },
+    {
       "name": "bitwise_not",
       "source": "common/pointwise.py",
       "function": "pointwise_kernel",
