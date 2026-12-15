@@ -22,14 +22,15 @@ inline void configure_cpu_reference() {
   cv::setUseOptimized(false);
 }
 
-enum class Op { add, subtract, multiply, bitwise_and, bitwise_or, min, bitwise_not, flip };
+enum class Op { add, subtract, multiply, bitwise_and, bitwise_or, bitwise_xor,
+                min, bitwise_not, flip };
 
 inline constexpr std::array operators = {
     Op::add, Op::subtract, Op::multiply, Op::bitwise_and, Op::bitwise_or,
-    Op::min, Op::bitwise_not, Op::flip};
+    Op::bitwise_xor, Op::min, Op::bitwise_not, Op::flip};
 inline constexpr const char* names[] = {
-    "add", "subtract", "multiply", "bitwise_and", "bitwise_or", "min",
-    "bitwise_not", "flip"};
+    "add", "subtract", "multiply", "bitwise_and", "bitwise_or", "bitwise_xor",
+    "min", "bitwise_not", "flip"};
 
 inline const char* name(Op op) { return names[static_cast<int>(op)]; }
 inline bool unary(Op op) { return op >= Op::bitwise_not; }
@@ -59,6 +60,10 @@ inline void call(Op op, flagcv::Handle& handle, const flagcv::GpuMat& a,
     case Op::bitwise_or:
       if (mask.empty()) flagcv::bitwise_or(handle, a, b, dst, stream);
       else flagcv::bitwise_or(handle, a, b, dst, mask, stream);
+      break;
+    case Op::bitwise_xor:
+      if (mask.empty()) flagcv::bitwise_xor(handle, a, b, dst, stream);
+      else flagcv::bitwise_xor(handle, a, b, dst, mask, stream);
       break;
     case Op::min:
       flagcv::min(handle, a, b, dst, stream);
@@ -95,6 +100,7 @@ inline void reference(Op op, const cv::Mat& a, const cv::Mat& b, cv::Mat& dst,
       break;
     case Op::bitwise_and: cv::bitwise_and(a, b, dst, mask); break;
     case Op::bitwise_or: cv::bitwise_or(a, b, dst, mask); break;
+    case Op::bitwise_xor: cv::bitwise_xor(a, b, dst, mask); break;
     case Op::min: extrema_reference(a, b, dst, false); break;
     case Op::bitwise_not: cv::bitwise_not(a, dst, mask); break;
     case Op::flip: cv::flip(a, dst, flip_code); break;

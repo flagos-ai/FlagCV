@@ -50,6 +50,9 @@ struct Operation {
       case 6:
         cv::cuda::bitwise_or(a, b, dst, cv::noArray(), stream);
         break;
+      case 7:
+        cv::cuda::bitwise_xor(a, b, dst, cv::noArray(), stream);
+        break;
       case 9:
         cv::cuda::min(a, b, dst, stream);
         break;
@@ -69,8 +72,8 @@ void* flagcv_opencv_prepare(int mode, int rows, int cols, int depth, void* a,
                             void* b, void* dst, int flip_code, void* stream,
                             int device) {
   try {
-    const bool binary = mode <= 3 || mode == 6 || mode == 9;
-    if (mode < 0 || (mode > 6 && mode != 9) || rows <= 0 || cols <= 0 ||
+    const bool binary = mode <= 3 || mode == 6 || mode == 7 || mode == 9;
+    if (mode < 0 || (mode > 7 && mode != 9) || rows <= 0 || cols <= 0 ||
         (depth != CV_8U && depth != CV_32F) || !a || !dst || (binary && !b))
       throw std::invalid_argument("invalid OpenCV CUDA operands");
     cv::cuda::setDevice(device);
