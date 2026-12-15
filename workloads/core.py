@@ -15,6 +15,7 @@ OPERATORS = (
     "bitwise_not",
     "flip",
     "bitwise_or",
+    "bitwise_xor",
     "max",
 )
 VGA = (480, 640)
