@@ -42,3 +42,24 @@ def assert_relative_close(actual, expected):
     torch.testing.assert_close(
         actual, expected, equal_nan=True, **_TOLERANCE["relative"][dtype]
     )
+
+
+def assert_extrema_equal(actual, expected):
+    """Check exact output bits outside NaNs, including the sign of zero."""
+    if expected.dtype.is_floating_point:
+        nan = expected.isnan()
+        assert_bitwise_equal(actual.isnan(), nan)
+        actual = actual.masked_fill(nan, 0)
+        expected = expected.masked_fill(nan, 0)
+    assert_bitwise_equal(actual, expected)
+
+
+def benchmark_comparison(op_name, dtype):
+    """Select the output check shared by timing and native baseline recipes."""
+    import torch
+
+    if op_name in ("max", "min"):
+        return assert_extrema_equal
+    if op_name == "flip":
+        return assert_bitwise_equal
+    return assert_exact if dtype == torch.uint8 else assert_relative_close

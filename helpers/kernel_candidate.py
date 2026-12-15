@@ -25,6 +25,7 @@ _MODES = {
     "bitwise_not": 4,
     "bitwise_or": 5,
     "bitwise_xor": 6,
+    "min": 8,
 }
 _DEPTHS = {
     "uint8": "8U", "int8": "8S", "uint16": "16U", "int16": "16S", "int32": "32S",
@@ -127,6 +128,7 @@ def _params(op, args):
         "flip",
         "bitwise_or",
         "bitwise_xor",
+        "min",
     ):
         constants["VEC4"] = int(
             op in ("bitwise_and", "bitwise_not", "flip", "bitwise_or", "bitwise_xor")
