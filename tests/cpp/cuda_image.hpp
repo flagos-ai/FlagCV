@@ -90,6 +90,14 @@ inline bool bytes_equal(const cv::Mat& a, const cv::Mat& b) {
 }
 
 inline void compare(Op op, const cv::Mat& actual, const cv::Mat& expected) {
+  if (op == Op::max && (expected.depth() == CV_32F || expected.depth() == CV_64F)) {
+    require(actual.size() == expected.size() && actual.type() == expected.type(),
+            "matrix layout changed");
+    require(expected.depth() == CV_32F ? extrema_equal<float>(actual, expected)
+                                       : extrema_equal<double>(actual, expected),
+            "extrema output differs");
+    return;
+  }
   if (!arithmetic(op) || expected.depth() == CV_8U || expected.depth() == CV_16U) {
     require(bytes_equal(actual, expected), "result differs at the byte level");
     return;
