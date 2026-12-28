@@ -147,7 +147,11 @@ def external_result(path, row, latency, protocol, target=None, target_profile=No
     entry = data.get(config["op_name"], {})
     record = entry.get("shapes", {}).get(key, {}).get(dtype, {})
     if not record:
-        result["base_miss_reason"] = "external case missing"
+        absent = {
+            "findContours": "no equivalent NVIDIA GPU contour and hierarchy implementation",
+            "blobFromImagesWithParams": "no qualified NVIDIA GPU comparator for the fused resize, padding and NCHW normalization",
+        }
+        result["base_miss_reason"] = absent.get(config["op_name"], "external case missing")
     elif canonical(record.get("config")) != canonical(config):
         result["base_miss_reason"] = "external case configuration differs"
     if result["base_miss_reason"] is not None:
@@ -164,7 +168,9 @@ def external_result(path, row, latency, protocol, target=None, target_profile=No
         event_profile = target_profile
         if target_profile and "kernel_trace" in target_profile and "resource_profile" not in target_profile:
             event_profile = None
-        scale, reason, provenance = _scale(data, record, config, protocol, target, event_profile)
+        scale, reason, provenance = _scale(
+            data, record, config, protocol, target, event_profile
+        )
         raw = base / latency
         if scale is not None and not _positive(raw / scale):
             scale, reason = None, "invalid normalized latency ratio"
@@ -190,7 +196,9 @@ def comparison(native_status, native_speedup, external):
         status = ("raw_only" if raw is not None
                   else "incomparable" if external["base_miss_reason"] in incompatible else "missing")
         source, speedup = "nv_baseline", None
-    target = 0.90 if source == "origin" else 0.80
+        if status == "missing" and native_status == "disabled":
+            status, source = "disabled", None
+    target = None if source is None else 0.90 if source == "origin" else 0.80
 
     return {
         "formal_status": status, "formal_speedup": speedup, "formal_source": source,

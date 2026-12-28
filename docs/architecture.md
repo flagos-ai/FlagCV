@@ -1,15 +1,17 @@
 # FlagCV Architecture
 
 FlagCV exposes C++ APIs and uses caller-managed image buffers.
-Each call submits an operator to a caller-owned native stream. The runtime
-invokes compilation on a cache miss.
+Most calls enqueue work on a caller-owned native stream. A fixed threshold
+dry-run evaluates its host return value without enqueuing work. The
+`thresholdAutoHost` overload waits for the stream and reads the selected
+threshold back. The runtime invokes compilation on a cache miss.
 
 ## Layers
 
 ```text
 include/flagcv/        public C++ API
       |
-src/core/              operator-family entry points
+src/core/, src/imgproc/  operator-family entry points
       |
 src/lowering           operands + params -> LoweredOp (validation lives here)
       |
@@ -100,6 +102,14 @@ compiler process (default `python3`). Kernels, the compiler and platform
 providers are found under `FLAGCV_DATA_DIR`, else the installed data directory
 relative to libflagcv, else the source tree it was built from. Plugins are found under
 `FLAGCV_PLUGIN_DIR`, else `flagcv/` next to libflagcv, else the build tree.
+
+## Prepared Imgproc
+
+Prepared operations keep coefficients and intermediate buffers under caller
+ownership. Multistage operators submit ordered kernels to the supplied stream.
+`thresholdAuto` leaves its selected threshold in device scratch.
+The explicit `thresholdAutoHost` variant waits on the supplied stream and
+reads back through the optional backend extension.
 
 ## Units: pitch vs stride
 

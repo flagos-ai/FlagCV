@@ -5,13 +5,14 @@ set(FLAGCV_VALIDATION_HEADERS "${PROJECT_BINARY_DIR}/validation")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${PROJECT_SOURCE_DIR}/helpers/tolerance.json")
 file(READ "${PROJECT_SOURCE_DIR}/helpers/tolerance.json" FLAGCV_TOLERANCE_JSON)
-foreach(width IN ITEMS 16 32)
-  foreach(tolerance IN ITEMS RTOL ATOL)
-    string(TOLOWER "${tolerance}" key)
-    string(JSON FLAGCV_FP${width}_${tolerance} GET
-      "${FLAGCV_TOLERANCE_JSON}" relative float${width} "${key}")
-  endforeach()
+foreach(width IN ITEMS 16 32 64)
+  string(JSON FLAGCV_FP${width}_EPSILON GET
+    "${FLAGCV_TOLERANCE_JSON}" floating float${width})
 endforeach()
+string(JSON FLAGCV_FP32_ARITHMETIC_RTOL GET
+  "${FLAGCV_TOLERANCE_JSON}" float32_arithmetic_regression rtol)
+string(JSON FLAGCV_FP32_ARITHMETIC_ATOL GET
+  "${FLAGCV_TOLERANCE_JSON}" float32_arithmetic_regression atol)
 configure_file("${PROJECT_SOURCE_DIR}/tests/cpp/numerical_policy.hpp.in"
   "${FLAGCV_VALIDATION_HEADERS}/numerical_policy.hpp" @ONLY)
 
@@ -42,6 +43,27 @@ function(flagcv_add_gpu_test vendor sdk devices)
   add_test(NAME flagcv.${vendor}.platform_failure COMMAND ${target} --platform-failure)
   set_tests_properties(flagcv.${vendor}.platform_failure PROPERTIES
     ENVIRONMENT "FLAGCV_DATA_DIR=${overlay}" LABELS "${vendor};gpu" TIMEOUT 120)
+
+  foreach(operator IN ITEMS resize warpaffine cvtcolor projective border_threshold spatial_filters extended_imgproc)
+    set(imgproc_target flagcv_test_${vendor}_${operator})
+    add_executable(${imgproc_target} "${PROJECT_SOURCE_DIR}/tests/cpp/test_${operator}.cpp")
+    if(operator STREQUAL "resize")
+      target_sources(${imgproc_target} PRIVATE "${PROJECT_SOURCE_DIR}/tests/cpp/resize_reference.cpp")
+      target_compile_options(${imgproc_target} PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
+    endif()
+    target_include_directories(${imgproc_target} PRIVATE "${FLAGCV_VALIDATION_HEADERS}" "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(${imgproc_target} PRIVATE flagcv opencv_core opencv_imgproc "${sdk}")
+    target_compile_definitions(${imgproc_target} PRIVATE FLAGCV_TEST_VENDOR="${vendor}" ${ARGN})
+    target_compile_features(${imgproc_target} PRIVATE cxx_std_17)
+    flagcv_enable_warnings(${imgproc_target})
+    set(test_args "")
+    if(operator STREQUAL "projective" AND NOT FLAGCV_TEST_COMPREHENSIVE)
+      set(test_args --smoke)
+    endif()
+    add_test(NAME flagcv.${vendor}.${operator} COMMAND ${imgproc_target} ${test_args})
+    set_tests_properties(flagcv.${vendor}.${operator} PROPERTIES LABELS "${vendor};gpu" TIMEOUT 1200)
+  endforeach()
 endfunction()
 
 function(flagcv_add_gpu_benchmark vendor sdk)

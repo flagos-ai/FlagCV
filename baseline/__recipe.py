@@ -9,6 +9,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from adapters.opencv_cuda import prepare  # noqa: E402
+from helpers.correctness import poison_output  # noqa: E402
 from helpers.tolerance import assert_bitwise_equal, benchmark_comparison  # noqa: E402
 from reference import get_reference  # noqa: E402
 from workloads.core import python_cases, shape_key  # noqa: E402
@@ -39,18 +40,15 @@ def recipe(workload):
     def build_inputs(binding, dtype, device):
         data, _ = cases[binding][dtype]
         args = workload.make_inputs(data, device)
-        dst_index = 1 if op in ("flip", "bitwise_not") else 2
+        dst_index = 1 if op in ("flip", "bitwise_not", "inRange") else 2
         dst = args[dst_index]
         expected = torch.empty_like(dst)
         snapshots = tuple(source.clone() for source in args[:dst_index])
         got = get_reference(op, dst.device)(*args[:dst_index], expected, *args[dst_index + 1:])
         prepared = prepare(op, args)
         try:
-            compare = benchmark_comparison(op, dtype)
-            if dtype == torch.uint8:
-                dst.copy_(got ^ 0x80)
-            else:
-                dst.view(torch.int32).copy_(~got.view(torch.int32))
+            compare = benchmark_comparison(op)
+            poison_output(dst, got)
             result = prepared()
             if result is not dst:
                 raise RuntimeError("OpenCV CUDA bridge did not return the preallocated output")

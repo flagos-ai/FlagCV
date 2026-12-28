@@ -73,7 +73,7 @@ typedef struct FlagcvBackendV2 {
    * in kernel order and including the trailing scratch pointers when
    * appends_scratch_args is set. `kinds` has one entry per element of `args`:
    * 0 for a 64-bit value (a device pointer or an i64), 1 for a 32-bit value
-   * (an i32). Backends that launch through a pointer array ignore `kinds`;
+   * (i32 or fp32). Backends that launch through a pointer array ignore `kinds`;
    * Ascend packs arguments by width and needs it.
    * Must not compile, autotune or synchronize.
    */
@@ -87,6 +87,11 @@ typedef struct FlagcvBackendV2 {
 
 /* Exported by every plugin under the name FLAGCV_BACKEND_ENTRY. */
 typedef const FlagcvBackendV2* (*FlagcvBackendEntry)(void);
+
+/* Optional synchronous readback extension. This does not change the v2 launch table. */
+#define FLAGCV_READBACK_ENTRY "flagcv_readback_v1"
+typedef int (*FlagcvReadback)(void* context, const void* source, void* host, size_t size,
+                              void* stream);
 
 #ifdef __cplusplus
 }

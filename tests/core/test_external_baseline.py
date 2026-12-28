@@ -12,6 +12,38 @@ from workloads.core import case_id, python_cases, shape_key
 PROTOCOL = PROFILES["default"].name
 
 
+def test_extended_inventory_keeps_distinct_outputs_and_operator_names():
+    counts = {"findContours": 8, "inRange": 6, "blobFromImagesWithParams": 12}
+    for op, count in counts.items():
+        rows = [row for _, row in python_cases(op)]
+        assert len(rows) == len({row["case_id"] for row in rows}) == count
+        assert all(row["config"]["op_name"] == op for row in rows)
+
+
+def test_legacy_copy_proxy_cannot_qualify_in_range(tmp_path):
+    row = next(iter(python_cases("inRange")))[1]
+    cfg = row["config"]
+    target = {"uuid": "test-id", "vendor": "hygon", "chip": "BW1000",
+              "arch": "gfx936", "compute_units": 80, "memory_bytes": 1234}
+    record = {
+        "config": cfg, "latency_ms": .004, "timing_protocol": PROTOCOL,
+        "device_transfers": [{
+            **target, "target_uuid": target["uuid"],
+            "reference_proxy_ms": [1, 1, 1], "target_proxy_ms": [2, 2, 2],
+            "target_equivalent_ms": [.04, .04, .04],
+            "target_equivalent_api": "fixture", "evidence": "fixture",
+        }],
+    }
+    path = tmp_path / "base.json"
+    path.write_text(json.dumps({"inRange": {"shapes": {
+        shape_key(cfg): {row["dtype"]: record},
+    }}}))
+    result = external_result(path, row, .002, PROTOCOL, target)
+    assert result["base_raw_speedup"] == 2.0
+    assert result["compared_speedup"] is None
+    assert comparison("unavailable", None, result)["formal_status"] == "raw_only"
+
+
 @pytest.fixture
 def fixture_data(tmp_path):
     cases = [row for _, row in python_cases("flip")][:3]

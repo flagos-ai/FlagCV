@@ -3,9 +3,12 @@
 
 #include "backends/backend.hpp"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -56,10 +59,31 @@ void unload(void* raw, void* handle) {
 }
 
 int launch(void* raw, void* handle, const unsigned int grid[3],
-           unsigned int, unsigned int, void* stream, void**, const unsigned int*, unsigned int) {
+           unsigned int, unsigned int, void* stream, void** args, const unsigned int* kinds, unsigned int count) {
   const auto device = static_cast<Context*>(raw)->device;
   auto* kernel = static_cast<Kernel*>(handle);
   if (kernel->device != device) return 1;
+  if (const char* fail = std::getenv("FLAGCV_TEST_FAIL_KERNEL")) {
+    if (kernel->symbol == fail) {
+      trace("rejected", device, " " + kernel->symbol);
+      return 1;
+    }
+  }
+  if (kernel->symbol == "threshold_select") {
+    std::uint64_t address;
+    std::memcpy(&address, args[0], sizeof(address));
+    *reinterpret_cast<std::int32_t*>(address) = -1;
+  }
+
+  if (kernel->symbol == "_warp_nearest") {
+    if (count != 18 || kinds[0] != 0 || kinds[1] != 0) return 1;
+    for (unsigned int i = 2; i < count; ++i)
+      if (kinds[i] != 1) return 1;
+    std::ostringstream values;
+    for (int i : {2, 3, 4, 5, 6, 7, 14, 15, 16, 17})
+      values << ' ' << *static_cast<float*>(args[i]);
+    trace("fp32", device, values.str());
+  }
   trace("launch", device, " " + kernel->symbol + " " + std::to_string(grid[0]) +
                               (stream ? " custom" : " default"));
   return 0;
@@ -73,3 +97,12 @@ extern "C" const FlagcvBackendV2* flagcv_backend_v2() {
                                       target, load, unload, launch, last_error};
   return &backend;
 }
+
+#ifdef FLAGCV_TEST_READBACK
+extern "C" int flagcv_readback_v1(void* context, const void* source, void* host,
+                                 size_t size, void* stream) {
+  trace("readback", static_cast<Context*>(context)->device, stream ? " custom" : " default");
+  std::memcpy(host, source, size);
+  return 0;
+}
+#endif

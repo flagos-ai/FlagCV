@@ -55,14 +55,19 @@ const char* depth_name(Depth depth) {
  * unloading a vendor runtime while its threads or atexit handlers are live is
  * a common source of shutdown crashes, and the mapping is small.
  */
-const FlagcvBackendV2& load_plugin(const std::string& backend) {
+struct BackendPlugin {
+  const FlagcvBackendV2* table;
+  FlagcvReadback readback;
+};
+
+const BackendPlugin& load_plugin(const std::string& backend) {
   if (backend == "hip")
     throw Error("flagcv: the hip backend was removed; select amd (ROCm) or hygon (DTK).");
   static std::mutex mutex;
-  static std::map<std::string, const FlagcvBackendV2*> plugins;
+  static std::map<std::string, BackendPlugin> plugins;
   std::lock_guard<std::mutex> lock(mutex);
   auto it = plugins.find(backend);
-  if (it != plugins.end()) return *it->second;
+  if (it != plugins.end()) return it->second;
 
   if (backend.empty() || backend.find_first_not_of('_') == std::string::npos)
     throw Error("flagcv: invalid backend name '" + backend + "'");
@@ -89,8 +94,8 @@ const FlagcvBackendV2& load_plugin(const std::string& backend) {
     throw Error("flagcv: " + path +
                 " was built against a different plugin interface version");
   }
-  plugins.emplace(backend, table);
-  return *table;
+  const auto readback = reinterpret_cast<FlagcvReadback>(::dlsym(library, FLAGCV_READBACK_ENTRY));
+  return plugins.emplace(backend, BackendPlugin{table, readback}).first->second;
 }
 
 std::string read_file(const std::string& path) {
@@ -100,10 +105,12 @@ std::string read_file(const std::string& path) {
                      std::istreambuf_iterator<char>());
 }
 
-/* One grid dimension: a fixed extent, or ceil(product of params / block). */
+/* A fixed extent or a product of tiled dimensions. The result can be
+ * divided into blocks and capped for a kernel that folds a grid axis. */
 struct GridDim {
   std::int64_t fixed = 1;
   std::vector<std::size_t> product;
+  std::vector<std::int64_t> factor_blocks;
   std::int64_t block = 1;
   std::int64_t limit = std::numeric_limits<std::int64_t>::max();
 };
@@ -141,8 +148,9 @@ bool fits_i32(std::int64_t value) {
 
 /* Runtime params are specialised on width, and on divisibility by 16 when
  * the lowering asked for it (LoweredOp::Param::divisibility_hint). */
-const char* runtime_type(std::int64_t value) {
-  return fits_i32(value) ? "i32" : "i64";
+const char* runtime_type(const LoweredOp::Param& param) {
+  if (param.is_fp32) return "fp32";
+  return fits_i32(param.value) ? "i32" : "i64";
 }
 bool divisible16(const LoweredOp::Param& param) {
   return param.divisibility_hint && param.value % 16 == 0;
@@ -156,6 +164,7 @@ std::int64_t signature_value(const ImageSpec& image) {
 std::int64_t signature_value(const LoweredOp::Param& param) {
   // For each registry name, the ordering and constexpr positions are fixed
   // by lowering. Runtime values contribute their ABI and alignment only.
+  if (param.is_fp32) return 4;  // integer ABI/alignment signatures occupy 0..3
   return param.compile_time ? param.value
                             : (fits_i32(param.value) << 1) | divisible16(param);
 }
@@ -175,6 +184,7 @@ struct Handle::State {
   std::string backend;
   int device = 0;
   const FlagcvBackendV2* plugin = nullptr;
+  FlagcvReadback readback = nullptr;
   void* context = nullptr;
   std::string device_id;
   std::string target;
@@ -200,7 +210,9 @@ struct HandleAccess {
 Handle::Handle(const std::string& backend, int device) : state_(new State) {
   state_->backend = backend;
   state_->device = device;
-  state_->plugin = &load_plugin(backend);
+  const auto& loaded = load_plugin(backend);
+  state_->plugin = loaded.table;
+  state_->readback = loaded.readback;
   const FlagcvBackendV2& plugin = *state_->plugin;
   if (plugin.create_context(device, &state_->context) != 0) {
     state_->plugin = nullptr;  // nothing to release
@@ -213,6 +225,18 @@ Handle::Handle(const std::string& backend, int device) : state_(new State) {
   if (plugin.device_id(state_->context, buffer, sizeof(buffer)) != 0)
     throw Error(plugin.last_error());
   state_->device_id = buffer;
+}
+
+void require_readback(Handle& handle) {
+  const auto& state = HandleAccess::state(handle);
+  if (state.readback == nullptr)
+    throw Error("flagcv: backend '" + state.backend + "' does not support synchronous readback");
+}
+
+void read_device(Handle& handle, const void* source, void* host, std::size_t size, Stream stream) {
+  const auto& state = HandleAccess::state(handle);
+  if (state.readback(state.context, source, host, size, stream) != 0)
+    throw Error(std::string("flagcv: ") + state.plugin->last_error());
 }
 
 Handle::~Handle() = default;
@@ -331,7 +355,7 @@ void launch(Handle& handle, LoweredOp op, Stream stream) {
       if (param.compile_time)
         body << ",\"type\":\"constexpr\",\"value\":" << param.value << "}";
       else
-        body << ",\"type\":\"" << runtime_type(param.value)
+        body << ",\"type\":\"" << runtime_type(param)
              << "\",\"div16\":" << (divisible16(param) ? "true" : "false")
              << "}";
     }
@@ -367,9 +391,19 @@ void launch(Handle& handle, LoweredOp op, Stream stream) {
         const auto name = item.as_string();
         auto param = std::find_if(op.params.begin(), op.params.end(),
                                   [&](const auto& p) { return p.name == name; });
-        if (param == op.params.end())
+        if (param == op.params.end() || param->is_fp32)
           throw Error("flagcv: grid refers to unknown param '" + name + "'");
         loaded.grid[d].product.push_back(std::distance(op.params.begin(), param));
+      }
+      if (grid[d].has("factor_blocks")) {
+        const auto& blocks = grid[d].at("factor_blocks").as_array();
+        if (blocks.size() != loaded.grid[d].product.size())
+          throw Error("flagcv: grid factor count does not match product");
+        for (const auto& item : blocks) {
+          const auto block = item.as_int();
+          if (block <= 0) throw Error("flagcv: invalid grid factor block");
+          loaded.grid[d].factor_blocks.push_back(block);
+        }
       }
       loaded.grid[d].block = grid[d].at("block").as_int();
       if (grid[d].has("limit")) loaded.grid[d].limit = grid[d].at("limit").as_int();
@@ -393,11 +427,15 @@ void launch(Handle& handle, LoweredOp op, Stream stream) {
     std::int64_t extent = kernel.grid[d].fixed;
     if (!kernel.grid[d].product.empty()) {
       std::int64_t total = 1;
-      for (const auto index : kernel.grid[d].product) {
-        const auto value = op.params[index].value;
-        if (value <= 0 || total > std::numeric_limits<std::int64_t>::max() / value)
-          throw Error("flagcv: invalid launch grid parameter");
-        total *= value;
+      const auto& dimension = kernel.grid[d];
+      for (std::size_t i = 0; i < dimension.product.size(); ++i) {
+        const auto value = op.params[dimension.product[i]].value;
+        if (value <= 0) throw Error("flagcv: invalid launch grid parameter");
+        const auto block = dimension.factor_blocks.empty() ? 1 : dimension.factor_blocks[i];
+        const auto tiles = value / block + (value % block != 0);
+        if (total > std::numeric_limits<std::int64_t>::max() / tiles)
+          throw Error("flagcv: launch grid product overflows");
+        total *= tiles;
       }
       const auto block = kernel.grid[d].block;
       if (block <= 0) throw Error("flagcv: invalid launch grid block size");
@@ -428,9 +466,12 @@ void launch(Handle& handle, LoweredOp op, Stream stream) {
     args.push_back(&image.address);
     kinds.push_back(0);
   }
-  for (const auto& param : op.params) {
+  for (auto& param : op.params) {
     if (param.compile_time) continue;  // baked into the binary, not an argument
-    if (fits_i32(param.value)) {
+    if (param.is_fp32) {
+      args.push_back(&param.fp32_value);
+      kinds.push_back(1);
+    } else if (fits_i32(param.value)) {
       narrow.push_back(static_cast<std::int32_t>(param.value));
       args.push_back(&narrow.back());
       kinds.push_back(1);

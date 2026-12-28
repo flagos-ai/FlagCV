@@ -5,7 +5,7 @@ from functools import partial
 import pytest
 
 from helpers.correctness import check
-from helpers.tolerance import assert_exact
+from helpers.tolerance import assert_bitwise_equal
 from workloads.bitwise_and import CORRECTNESS_CASES, OP_NAME, case_id, make_inputs
 
 @pytest.mark.bitwise_and
@@ -24,5 +24,5 @@ def test_bitwise_and(
         native_reference,
         pytestconfig,
         source_count=2,
-        assert_output=assert_exact,
+        assert_output=assert_bitwise_equal,
     )

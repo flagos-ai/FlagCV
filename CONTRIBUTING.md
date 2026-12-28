@@ -35,7 +35,7 @@ Refer to the following guides:
 
 - [Testing](docs/testing.md)
 - [Numerical Accuracy](docs/testing.md#numerical-accuracy)
-- [Benchmarking](docs/benchmark.md)
+- [Performance Contribution Requirements](docs/benchmark.md#performance-contribution-requirements)
 
 ## Pull Requests
 

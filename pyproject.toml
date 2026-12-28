@@ -12,5 +12,6 @@ requires-python = ">=3.10"
 test = ["opencv-python-headless>=4.8,<4.12", "pytest", "PyYAML"]
 
 [tool.setuptools]
+license-files = ["LICENSE", "THIRD_PARTY_LICENSES.txt"]
 packages = ["flagcv", "flagcv._runtime"]
 package-dir = {"flagcv._runtime" = "runtime"}

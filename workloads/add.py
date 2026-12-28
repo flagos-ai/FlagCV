@@ -10,7 +10,8 @@ TIMING_CASES = tuple(
     (shape, dtype, None) for shape in _TIMING_SHAPES for dtype in ("float32", "uint8")
 )
 SATURATION_CASE = ((1, 3), "uint8", ([[250, 1, 255]], [[10, 2, 255]]))
-CORRECTNESS_CASES = (*TIMING_CASES, SATURATION_CASE)
+FP32_REGRESSION = ((1, 4), "float32", ([[1.0, -1.0, 1e-8, 17.0]], [[-0.99999994, 1.0, 2e-8, -17.0]]))
+CORRECTNESS_CASES = (*TIMING_CASES, SATURATION_CASE, FP32_REGRESSION)
 
 
 def case_id(case):

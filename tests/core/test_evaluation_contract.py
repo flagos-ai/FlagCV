@@ -1,6 +1,7 @@
 """Exercise the public pytest interface in isolated subprocesses."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def suite(pytester, monkeypatch):
-    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTHONPATH", str(ROOT), prepend=os.pathsep)
     monkeypatch.delenv("GEMS_VENDOR", raising=False)
     pytester.makeini("[pytest]\naddopts = --device cpu")
     reference_dir = pytester.mkdir("reference")
@@ -89,6 +90,7 @@ def test_add_reports_shape_and_dtype(tmp_path, monkeypatch):
         ((2160, 3840), "float32"),
         ((2160, 3840), "uint8"),
         ((1, 3), "uint8"),
+        ((1, 4), "float32"),
     }
     assert len(rows) == len(expected)
     assert {
