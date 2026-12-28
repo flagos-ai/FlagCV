@@ -14,6 +14,10 @@ for parameters, output formats, memory and stream requirements.
 | `add` | 8U, 16U, 16F, 32F | Saturating 8U/16U arithmetic, optional mask, in-place |
 | `subtract` | 8U, 16U, 16F, 32F | Saturating 8U/16U arithmetic, optional mask, in-place |
 | `multiply` | 8U, 16U, 16F, 32F | Saturating 8U/16U arithmetic, unit scale by default, finite non-unit scale for 32F, in-place |
+| `max` | 8U, 8S, 16U, 16S, 32S, 32F, 64F | Elementwise maximum, in-place |
+
+Floating-point maxima preserve like-signed zeros and select positive zero for
+mixed signs. A single NaN yields the other operand. Two NaNs yield a NaN.
 
 ### Logical
 
@@ -21,6 +25,7 @@ for parameters, output formats, memory and stream requirements.
 | --- | --- | --- |
 | `bitwise_and` | All `Depth` values | Bitwise AND, optional mask, in-place |
 | `bitwise_or` | All `Depth` values | Bitwise OR, optional mask, in-place |
+| `bitwise_xor` | All `Depth` values | Bitwise XOR, optional mask, in-place |
 | `bitwise_not` | All `Depth` values | Bitwise inversion, optional mask, in-place |
 | `inRange` | 8U, 8S, 16U, 16S, 32S, 32F, 64F | Inclusive per-channel bounds, 8U mask output |
 

@@ -17,6 +17,8 @@ OPERATORS = (
     "bitwise_not",
     "flip",
     "bitwise_or",
+    "bitwise_xor",
+    "max",
 )
 PYTHON_OPERATORS = (*OPERATORS, *extended.EXTENDED)
 VGA = (480, 640)
@@ -80,7 +82,11 @@ def python_cases(op):
 
 def cpp_cases():
     for op in OPERATORS:
-        depths = ("8U", "16U", "32F") if op in ("add", "subtract", "multiply", "flip") else ("8U",)
+        depths = (
+            ("8U", "16U", "32F")
+            if op in ("add", "subtract", "multiply", "flip", "max")
+            else ("8U",)
+        )
         configs = [(h, w, depth, 1, code, "packed")
                    for h, w in CPP_SIZES for depth in depths
                    for code in ((-1, 0, 1) if op == "flip" else (0,))]

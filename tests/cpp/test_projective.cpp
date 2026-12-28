@@ -117,7 +117,13 @@ void cubic_nonfinite(flagcv::Handle& handle, const Stream& stream, int border,
     flagcv::warpPerspective(handle, src.view(), dst.view(), matrix, Interpolation::kCubic,
                              borders[border].gpu, bv, true, stream.value);
   }
-  check(src, dst, stream, ref, border == 5);
+  // The single cubic sample computes a NaN. The outside group retains -0.0.
+  const bool untouched = border == 5 && width == 4;
+  if (untouched)
+    require(bytes_equal(ref, dst.pixels()), "transparent group changed the destination");
+  else if (border == 5)
+    require(std::isnan(ref.at<float>(0, 0)), "expected a computed NaN");
+  check(src, dst, stream, ref, untouched);
 }
 
 }  // namespace

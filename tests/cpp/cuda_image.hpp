@@ -119,6 +119,14 @@ inline bool pixels_match(const cv::Mat& actual, const cv::Mat& expected, bool bi
 }
 
 inline void compare(Op op, const cv::Mat& actual, const cv::Mat& expected) {
+  if (op == Op::max && (expected.depth() == CV_32F || expected.depth() == CV_64F)) {
+    require(actual.size() == expected.size() && actual.type() == expected.type(),
+            "matrix layout changed");
+    require(expected.depth() == CV_32F ? extrema_equal<float>(actual, expected)
+                                       : extrema_equal<double>(actual, expected),
+            "extrema output differs");
+    return;
+  }
   require(pixels_match(actual, expected, !arithmetic(op)), "result differs from the CPU reference");
 }
 

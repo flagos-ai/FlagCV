@@ -28,10 +28,10 @@ before timing, and the output buffers are preallocated. The Core workloads are
 shared by Python benchmarks and Optest recipes. The [operator table](operators.md)
 describes the public C++ API.
 
-The Python Core report covers 125 timing cases across ten Core and extended
+The Python Core report covers 146 timing cases across twelve Core and extended
 operators. The [Optest registry](../conf/operators.yaml) also lists the installed
-Imgproc suite. The C++ Core CSV covers 119
-explicit Handle cases across seven operators and three additional
+Imgproc suite. The C++ Core CSV covers 143
+explicit Handle cases across nine operators and three additional
 `setDevice` timings. Prepared Imgproc and border operations use the
 [installed Imgproc benchmark](#prepared-imgproc).
 The acceptance report records case counts per operator for Python and C++ Core.

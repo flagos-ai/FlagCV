@@ -166,7 +166,13 @@ def test_cubic_nonfinite(device_geometry, border, pixel, width, coordinate, rema
         tuple(torch.from_numpy(a).cuda() for a in maps),
         values=(7.0, 0.0, 0.0, 0.0),
     )()
-    output_check(dst.cpu().numpy(), reference, bitwise=border == 5)
+    # The single cubic sample computes a NaN. The outside group retains -0.0.
+    untouched = border == 5 and width == 4
+    if untouched:
+        np.testing.assert_array_equal(reference.view("uint8"), initial.view("uint8"))
+    elif border == 5:
+        assert np.isnan(reference).all()
+    output_check(dst.cpu().numpy(), reference, bitwise=untouched)
 
 
 def test_cubic_transparent_group_inlier(device_geometry):

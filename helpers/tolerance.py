@@ -61,6 +61,25 @@ def assert_output_close(actual, expected):
     )
 
 
+def assert_extrema_equal(actual, expected):
+    """Check exact output bits outside NaNs, including the sign of zero."""
+    if expected.dtype.is_floating_point:
+        nan = expected.isnan()
+        assert_bitwise_equal(actual.isnan(), nan)
+        actual = actual.masked_fill(nan, 0)
+        expected = expected.masked_fill(nan, 0)
+    assert_bitwise_equal(actual, expected)
+
+
+def benchmark_comparison(op_name):
+    """Select the output check shared by timing and native baseline recipes."""
+    if op_name in ("max", "min"):
+        return assert_extrema_equal
+    if op_name in ("bitwise_and", "bitwise_or", "bitwise_xor", "bitwise_not", "flip"):
+        return assert_bitwise_equal
+    return assert_output_close
+
+
 def array_matches(actual, expected, *, bitwise=False):
     """Apply the same policy to NumPy arrays returned by the installed verifier."""
     import numpy as np

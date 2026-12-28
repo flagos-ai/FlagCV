@@ -83,10 +83,7 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
     import torch
 
     from helpers.correctness import poison_output
-    from helpers.tolerance import (
-        assert_bitwise_equal,
-        assert_output_close,
-    )
+    from helpers.tolerance import assert_bitwise_equal, benchmark_comparison
     from reference import get_reference
 
     dst_index = _destination_index(op_name)
@@ -99,10 +96,8 @@ def _validate_outputs(op_name, candidate, args, baseline, baseline_args):
         from reference._extended import check_contours
 
         compare = partial(check_contours, shape=sources[0].shape)
-    elif op_name in ("bitwise_and", "bitwise_or", "bitwise_not", "flip"):
-        compare = assert_bitwise_equal
     else:
-        compare = assert_output_close
+        compare = benchmark_comparison(op_name)
 
     scope = (
         torch.get_device_module(dst.device).device(dst.device)
