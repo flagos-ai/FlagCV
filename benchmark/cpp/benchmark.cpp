@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-#include "tests/cpp/cuda_image.hpp"
+#include "tests/cpp/common/cuda_image.hpp"
 
 namespace {
 using namespace flagcv_test;

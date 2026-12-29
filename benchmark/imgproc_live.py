@@ -18,7 +18,7 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from helpers.benchmark_protocol import (
+from benchmark.protocol import (
     MEASUREMENT_MS, PROFILES, check_latency, event_protocol,
 )
 
@@ -340,7 +340,9 @@ def require_candidate_only(case, cpp, python):
         reports["Python reset_included"] = python["reset_included"]
     for name, group in reports.items():
         if group.get("classification") != "CANDIDATE_ONLY":
-            raise ValueError(f"{case}: --baseline none requires CANDIDATE_ONLY for {name}")
+            raise ValueError(
+                f"{case}: --baseline none requires CANDIDATE_ONLY for {name}"
+            )
 
 
 def cpp_verified(case, raw):
@@ -464,6 +466,14 @@ def select_cases(requested, aliases, registry):
     return list(dict.fromkeys(mapping.values())), mapping
 
 
+def installed_package(prefix):
+    """Find the unique Imgproc package after installation or relocation."""
+    packages = list(prefix.glob("**/flagcv/benchmark/imgproc/live-install.json"))
+    if len(packages) != 1:
+        raise ValueError("expected one installed Imgproc benchmark package")
+    return packages[0].parent
+
+
 def run_live(
     prefix,
     cases,
@@ -486,14 +496,13 @@ def run_live(
     measurement = MEASUREMENT_MS if measurement is None else measurement
     samples = preset.samples if samples is None else samples
     if warmup < 0 or measurement < 1 or samples < 1:
-        raise ValueError("warmup must be nonnegative and measurement and samples positive")
+        raise ValueError(
+            "warmup must be nonnegative and measurement and samples positive"
+        )
     prefix = prefix.resolve()
-    packages = list(prefix.glob("**/flagcv/benchmark/imgproc/live-install.json"))
-    if len(packages) != 1:
-        raise ValueError("expected one installed Imgproc benchmark package")
-    package = packages[0].parent
+    package = installed_package(prefix)
     data = package.parents[1]
-    install = json.loads(packages[0].read_text())
+    install = json.loads((package / "live-install.json").read_text())
     installed_backend = install.get("backend", "nvidia")
     if backend is not None and backend != installed_backend:
         raise ValueError("requested backend is not the installed runner backend")
@@ -844,7 +853,9 @@ def main():
     parser.add_argument("--case-manifest", type=Path)
     parser.add_argument("--profile", choices=PROFILES, default="default")
     parser.add_argument("--warmup", type=int, help="Python warmup in milliseconds")
-    parser.add_argument("--iter", type=int, help="Python measurement budget in milliseconds")
+    parser.add_argument(
+        "--iter", type=int, help="Python measurement budget in milliseconds"
+    )
     parser.add_argument("--benchmark-samples", type=int, help="Python paired rounds")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verify-only", action="store_true")

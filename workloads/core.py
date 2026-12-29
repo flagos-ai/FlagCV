@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Core timing profiles and stable case identities for both evaluation paths."""
 
 import argparse
@@ -27,7 +30,15 @@ UHD = (2160, 3840)
 ALIGNED_SMALL = (64, 64)
 UNALIGNED_SMALL = (61, 67)
 CPP_SIZES = (ALIGNED_SMALL, UNALIGNED_SMALL, VGA, FHD, UHD)
-PYTHON_SIZES = (ALIGNED_SMALL, UNALIGNED_SMALL, (224, 224), (257, 509), VGA, (720, 1280), FHD)
+PYTHON_SIZES = (
+    ALIGNED_SMALL,
+    UNALIGNED_SMALL,
+    (224, 224),
+    (257, 509),
+    VGA,
+    (720, 1280),
+    FHD,
+)
 SMALL_CORRECTNESS_SIZES = ((1, 1), (1, 257), (257, 1))
 
 
@@ -52,15 +63,22 @@ def python_case(op, dtype, shapes, params):
         name: shape[1] * params["channels"] for name, shape in shapes.items()
     }
     return {
-        "op_name": op, "variant": params.get("variant", f"{op}_masked" if params["mask"] else op),
+        "op_name": op,
+        "variant": params.get("variant", f"{op}_masked" if params["mask"] else op),
         "dtype": dtype.removeprefix("torch."),
         "shapes": {name: list(shape) for name, shape in shapes.items()},
         "row_stride": strides,
         "layout": params.get("layout", "packed" if params["contiguous"] else "pitched"),
-        "params": params, "alias": params.get("alias"),
+        "params": params,
+        "alias": params.get("alias"),
         "output": params.get("output", "preallocated"),
         "input_domain": params.get("input_domain", "default"),
     }
+
+
+def destination_index(op_name):
+    """Index of the preallocated output in a Python benchmark call."""
+    return 1 if op_name in (*extended.EXTENDED, "bitwise_not", "flip") else 2
 
 
 def python_cases(op):
@@ -69,14 +87,19 @@ def python_cases(op):
     else:
         module = import_module(f"workloads.{op}")
         describe, cases = module.describe, module.TIMING_CASES
+    # Historical Optest IDs include the original pytest path. Keep them stable.
     node = f"benchmark/test_{op}_benchmark.py::test_{op}_benchmark"
     for ordinal, binding in enumerate(cases):
         dtype, shapes, params = describe(binding)
         config = python_case(op, dtype, shapes, params)
         yield binding, {
-            "case_id": case_id(config), "legacy_case_id": f"{node}::core::{dtype}::{ordinal}",
-            "ordinal": ordinal, "dtype": f"torch.{dtype}", "shape": config["shapes"],
-            "params": params, "config": config,
+            "case_id": case_id(config),
+            "legacy_case_id": f"{node}::core::{dtype}::{ordinal}",
+            "ordinal": ordinal,
+            "dtype": f"torch.{dtype}",
+            "shape": config["shapes"],
+            "params": params,
+            "config": config,
         }
 
 
@@ -98,7 +121,11 @@ def cpp_cases():
             margins = {"src1": 24, "src2": 15, "dst": 34}
             if op in ("flip", "bitwise_not"):
                 margins = {"src1": 24, "dst": 34}
-            input_domain = "u16_product_in_i32" if op == "multiply" and depth == "16U" else "default"
+            input_domain = (
+                "u16_product_in_i32"
+                if op == "multiply" and depth == "16U"
+                else "default"
+            )
             params = {"channels": channels, "mask": None}
             if op == "multiply":
                 params["scale"] = 1.0
@@ -112,7 +139,16 @@ def cpp_cases():
                 "layout": layout, "params": params, "alias": None,
                 "output": "preallocated", "input_domain": input_domain,
             }
-            legacy = [op, str(height), str(width), depth, str(channels), layout, str(code), input_domain]
+            legacy = [
+                op,
+                str(height),
+                str(width),
+                depth,
+                str(channels),
+                layout,
+                str(code),
+                input_domain,
+            ]
             yield legacy, config
 
 
@@ -127,8 +163,10 @@ def cpp_header():
     lines = []
     for legacy, config in cpp_cases():
         op, h, w, depth, channels, layout, code, domain = legacy
-        lines.append(f'  {{Op::{op}, {h}, {w}, CV_{depth}, {channels}, {code}, '
-                     f'{str(layout == "roi").lower()}, "{domain}", "{case_id(config)}"}},')
+        lines.append(
+            f"  {{Op::{op}, {h}, {w}, CV_{depth}, {channels}, {code}, "
+            f'{str(layout == "roi").lower()}, "{domain}", "{case_id(config)}"}},'
+        )
     _unique(case_id(config) for _, config in cpp_cases())
     return "constexpr Case core_cases[] = {\n" + "\n".join(lines) + "\n};\n"
 

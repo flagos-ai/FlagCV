@@ -3,8 +3,8 @@
 
 set(FLAGCV_VALIDATION_HEADERS "${PROJECT_BINARY_DIR}/validation")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  "${PROJECT_SOURCE_DIR}/helpers/tolerance.json")
-file(READ "${PROJECT_SOURCE_DIR}/helpers/tolerance.json" FLAGCV_TOLERANCE_JSON)
+  "${PROJECT_SOURCE_DIR}/reference/tolerance.json")
+file(READ "${PROJECT_SOURCE_DIR}/reference/tolerance.json" FLAGCV_TOLERANCE_JSON)
 foreach(width IN ITEMS 16 32 64)
   string(JSON FLAGCV_FP${width}_EPSILON GET
     "${FLAGCV_TOLERANCE_JSON}" floating float${width})
@@ -13,7 +13,7 @@ string(JSON FLAGCV_FP32_ARITHMETIC_RTOL GET
   "${FLAGCV_TOLERANCE_JSON}" float32_arithmetic_regression rtol)
 string(JSON FLAGCV_FP32_ARITHMETIC_ATOL GET
   "${FLAGCV_TOLERANCE_JSON}" float32_arithmetic_regression atol)
-configure_file("${PROJECT_SOURCE_DIR}/tests/cpp/numerical_policy.hpp.in"
+configure_file("${PROJECT_SOURCE_DIR}/tests/cpp/common/numerical_policy.hpp.in"
   "${FLAGCV_VALIDATION_HEADERS}/numerical_policy.hpp" @ONLY)
 
 function(flagcv_add_gpu_test vendor sdk devices)
@@ -44,11 +44,12 @@ function(flagcv_add_gpu_test vendor sdk devices)
   set_tests_properties(flagcv.${vendor}.platform_failure PROPERTIES
     ENVIRONMENT "FLAGCV_DATA_DIR=${overlay}" LABELS "${vendor};gpu" TIMEOUT 120)
 
-  foreach(operator IN ITEMS resize warpaffine cvtcolor projective border_threshold spatial_filters extended_imgproc)
+  foreach(operator IN ITEMS resize warpaffine cvtcolor projective border_threshold
+                            spatial_filters extended_imgproc execution_cache)
     set(imgproc_target flagcv_test_${vendor}_${operator})
     add_executable(${imgproc_target} "${PROJECT_SOURCE_DIR}/tests/cpp/test_${operator}.cpp")
     if(operator STREQUAL "resize")
-      target_sources(${imgproc_target} PRIVATE "${PROJECT_SOURCE_DIR}/tests/cpp/resize_reference.cpp")
+      target_sources(${imgproc_target} PRIVATE "${PROJECT_SOURCE_DIR}/tests/cpp/common/resize_reference.cpp")
       target_compile_options(${imgproc_target} PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>)
     endif()

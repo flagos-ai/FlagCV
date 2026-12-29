@@ -39,7 +39,7 @@ The acceptance report records case counts per operator for Python and C++ Core.
 For native OpenCV CUDA comparisons, build the [OpenCV CUDA bridge](#opencv-cuda-bridge) first.
 
 ```bash
-python -m pytest benchmark -m add --builtin --device cuda:0 \
+python -m pytest benchmark/python -m add --builtin --device cuda:0 \
   --baseline auto --record json --output /tmp/flagcv-add.json
 ```
 
@@ -106,7 +106,8 @@ Build the device profile with `FLAGCV_BUILD_BENCHMARKS=ON` and set
 `FLAGCV_BENCHMARK_IMGPROC_BACKEND` to the selected backend. For exported source
 trees, set `FLAGCV_BENCHMARK_SOURCE_ID` to the exported Git tree ID. Install and
 move the prefix before running the verifier. Select one physical device and
-use a compatible Python and C++ OpenCV build. NVIDIA uses `CUDA_VISIBLE_DEVICES`
+use the same OpenCV libraries for Python and C++. The HIP plugin, C++ runner
+and PyTorch must load the same HIP runtime library. NVIDIA uses `CUDA_VISIBLE_DEVICES`
 with the GPU UUID. HIP uses the SDK's visibility setting and `--device-uuid`
 with that card's physical UUID.
 
@@ -141,8 +142,8 @@ the same device in Optest. The accuracy and benchmark pytest markers use the
 representative cases from the installed manifest:
 
 ```bash
-python -m pytest tests -m cvtColor --builtin --ref cpu
-python -m pytest benchmark -m cvtColor --builtin --record json --output /tmp/color.json
+python -m pytest tests/python -m cvtColor --builtin --ref cpu
+python -m pytest benchmark/python -m cvtColor --builtin --record json --output /tmp/color.json
 ```
 
 Use `--list-cases` to discover available case IDs from the workload manifest
@@ -173,7 +174,7 @@ eligible. NVIDIA baseline collection still requires an operator recipe.
 
 Native comparators use equivalent semantics, the same device and stream, and
 preallocated output buffers. BW1000 layout and alignment requirements are defined
-by the [ATen adapter](../adapters/aten_hip.py). UINT16 multiply performance
+by the [ATen adapter](../baseline/aten/hip.py). UINT16 multiply performance
 comparisons use inputs in `[0, 32767]` and report the domain as
 `input_domain=u16_product_in_i32`. See [Numerical Accuracy](testing.md#uint16-multiplication)
 for the correctness reference. Native speedup is the
@@ -194,7 +195,7 @@ by the measured target-to-reference resource factor and stores the result as
 this value as **legacy Event-equivalent speedup** for historical compatibility,
 with its timing protocol and resource-factor provenance. Its historical
 reference target is 0.80×.
-[Compatibility implementation](../helpers/baseline.py)
+[Compatibility implementation](../benchmark/result.py)
 
 Same-device, same-protocol Event speedup is the formal native performance metric.
 Report C++ Device Event and API latency individually. Resource-cost kernel
@@ -214,7 +215,7 @@ to that build's CMake package directory, then build the bridge from the FlagCV
 checkout. The bridge uses the caller's stream and preallocated output.
 
 ```bash
-cmake -S adapters/opencv_cuda -B build-opencv-cuda -DOpenCV_DIR="$OpenCV_DIR"
+cmake -S baseline/opencv -B build-opencv-cuda -DOpenCV_DIR="$OpenCV_DIR"
 cmake --build build-opencv-cuda --parallel
 export FLAGCV_OPENCV_LIBRARY="$PWD/build-opencv-cuda/libflagcv_opencv_cuda.so"
 ```
@@ -225,8 +226,8 @@ published reference alongside it.
 
 ### NVIDIA baseline collection with Optest
 
-Use an Optest checkout containing the FlagCV registration, such as the
-revision linked above. Select the GPU with `CUDA_VISIBLE_DEVICES`. Set
+Use an Optest checkout with the FlagCV registration and a collector that
+loads the CUDA bridge from `baseline.opencv`. Select the GPU with `CUDA_VISIBLE_DEVICES`. Set
 `REFERENCE_CHIP` to the device name without the `NVIDIA ` prefix and `OP` to
 an ID from [conf/operators.yaml](../conf/operators.yaml). Collection requires
 Nsight Compute (`ncu`) with access to hardware counters. In a container, use
@@ -240,9 +241,10 @@ CUDA_VISIBLE_DEVICES="$GPU_UUID" python "$COLLECT" FlagCV "$PWD" \
 ```
 
 Use a new output file and report directory for each collection. `--plan` prints
-the resolved command on a Host; `--check` performs a device preflight and checks
-one case. Omit `--ops` to collect all registered cases. Optest owns the collector
-and baseline files. Keep measurements and validation reports with the PR, CI
+the resolved command on the host. Use `--check` for device preflight and one
+case per selected operator. Pass a comma-separated list of operators with
+native recipes to `--ops`. The registry also includes operators without
+a native recipe. Optest owns the collector and baseline files. Keep measurements and validation reports with the PR, CI
 artifacts or the experiment archive.
 
 ## Measurement Methodology
@@ -258,6 +260,12 @@ region.
 Python benchmarks use device Event timing for consistency with Optest. For
 short operators, host-side submission and wrapper overhead may affect the
 measured latency. C++ Event and API latencies are reported separately.
+
+For execution-cache experiments, time the first call with empty caches,
+the first call in a fresh process with populated caches and steady-state
+execution separately. Check both stable and changing bindings. Report graph
+creation and first replay separately from repeated replay. Keep replay
+results out of the non-Graph native speedup summary.
 
 Report Event-based latency and device kernel duration separately. Event
 latency measures the operation on its stream. Device kernel duration comes

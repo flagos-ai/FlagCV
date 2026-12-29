@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared pytest contract for FlagCV correctness and benchmark evaluation."""
 
 import importlib.util
@@ -8,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers.benchmark_protocol import PROFILES
+from benchmark.protocol import PROFILES
 from reference import get_reference
 from runtime import resolve_device
 from workloads.core import python_cases
@@ -19,7 +22,7 @@ _ROOT = Path(__file__).resolve().parent
 OPERATORS = tuple(
     sorted(
         path.stem
-        for path in (_ROOT / "reference").glob("*.py")
+        for path in (_ROOT / "reference" / "opencv").glob("*.py")
         if not path.stem.startswith("_")
     )
 )
@@ -83,11 +86,21 @@ def pytest_addoption(parser):
     group.addoption("--benchmark-profile", choices=tuple(PROFILES), default="default",
                     help="Python timing preset: default 25 ms, long 1000 ms warmup")
     group.addoption("--warmup", type=int, help="Non-Graph warmup in milliseconds")
-    group.addoption("--iter", type=int, help="Non-Graph measurement budget in milliseconds")
-    group.addoption("--base-data", type=Path, help="External NVIDIA baseline collected by Optest")
-    group.addoption("--target-profile", type=Path, help="Measured target resource data by stable case ID")
+    group.addoption(
+        "--iter", type=int, help="Non-Graph measurement budget in milliseconds"
+    )
+    group.addoption(
+        "--base-data", type=Path, help="External NVIDIA baseline collected by Optest"
+    )
+    group.addoption(
+        "--target-profile",
+        type=Path,
+        help="Measured target resource data by stable case ID",
+    )
     group.addoption("--ref", choices=("cpu",), help="Use the OpenCV CPU reference")
-    group.addoption("--collect-marks", type=Path, help="Record collected operator marks for Optest")
+    group.addoption(
+        "--collect-marks", type=Path, help="Record collected operator marks for Optest"
+    )
     group.addoption("--benchmark-samples", type=int,
                     help="Override the timing preset's paired sample count")
     group.addoption("--reference", metavar="FILE:FUNCTION", help="Independent oracle")
@@ -98,7 +111,9 @@ def pytest_configure(config):
         return bool(config.getoption(name))
 
     modes = ("override", "builtin", "dummy_candidate", "ref_as_candidate", "list_cases")
-    if os.environ.get("FLAGCV_OPTEST") == "1" and not any(enabled(mode) for mode in modes):
+    if os.environ.get("FLAGCV_OPTEST") == "1" and not any(
+        enabled(mode) for mode in modes
+    ):
         config.option.builtin = True
     if sum(enabled(mode) for mode in modes) > 1:
         raise pytest.UsageError(
@@ -141,12 +156,16 @@ def pytest_configure(config):
                 "Candidate validation requires execution without xdist"
             )
     if config.getoption("benchmark_samples") is None:
-        config.option.benchmark_samples = PROFILES[config.getoption("benchmark_profile")].samples
+        config.option.benchmark_samples = PROFILES[
+            config.getoption("benchmark_profile")
+        ].samples
     if config.getoption("benchmark_samples") < 1:
         raise pytest.UsageError("--benchmark-samples must be positive")
     warmup, measure = config.getoption("warmup"), config.getoption("iter")
     if (warmup is not None and warmup < 0) or (measure is not None and measure <= 0):
-        raise pytest.UsageError("benchmark warmup must be nonnegative and --iter positive")
+        raise pytest.UsageError(
+            "benchmark warmup must be nonnegative and --iter positive"
+        )
     for operator in sorted(MARKED_OPERATORS):
         config.addinivalue_line("markers", f"{operator}: FlagCV operator evaluation")
     config._evaluation = Evaluation(config)
@@ -188,7 +207,9 @@ class Evaluation:
                 prepared = function.prepare(*args)
                 observed = self.observe(prepared, source)
                 observed.dispatch = getattr(prepared, "dispatch", None)
-                observed.execution_boundary = getattr(prepared, "execution_boundary", None)
+                observed.execution_boundary = getattr(
+                    prepared, "execution_boundary", None
+                )
                 return observed
 
             invoke.prepare = prepare
@@ -397,7 +418,9 @@ class Evaluation:
     def pytest_sessionfinish(self, session, exitstatus):
         config = self.config
         if config.getoption("dummy_candidate"):
-            requested = config._flagcv_selected_cases if config.getoption("case_id") else set()
+            requested = (
+                config._flagcv_selected_cases if config.getoption("case_id") else set()
+            )
             reached = {
                 record["case_id"]
                 for record in self.records
@@ -522,7 +545,7 @@ def candidate(request):
         request.node._reference_declared = True
         return state.observe(reference, "reference")
     if config.getoption("builtin"):
-        from helpers.kernel_candidate import candidate_for
+        from tests.python.common.candidate import candidate_for
 
         return state.observe(candidate_for(operator, runtime.vendor), "builtin")
     function = request.getfixturevalue("_override_candidates").get(operator)
@@ -562,8 +585,12 @@ def emit_case_list(config, operator, rows):
 def pytest_collection_modifyitems(config, items):
     marks = config.getoption("collect_marks")
     if marks:
-        write_json(marks, [{"marks": [op], "nodeid": item.nodeid}
-                           for item in items if (op := _test_operator(item))])
+        rows = [
+            {"marks": [op], "nodeid": item.nodeid, "file": item.location[0]}
+            for item in items
+            if (op := _test_operator(item))
+        ]
+        write_json(marks, rows)
     dummy_operator = config.getoption("dummy_candidate")
     if dummy_operator:
         selected = [item for item in items if _test_operator(item) == dummy_operator]
@@ -585,11 +612,16 @@ def pytest_collection_modifyitems(config, items):
             op = _test_operator(item)
             if (
                 op is not None
-                and getattr(item, "originalname", None) == "test_installed_imgproc_benchmark"
+                and getattr(item, "originalname", None)
+                == "test_installed_imgproc_benchmark"
             ):
-                matching = case_ids & {row["case_id"] for row in installed_benchmark_cases(op)}
+                matching = case_ids & {
+                    row["case_id"] for row in installed_benchmark_cases(op)
+                }
                 if matching and config.getoption("profile_only"):
-                    raise pytest.UsageError("Installed Imgproc cases do not support --profile-only")
+                    raise pytest.UsageError(
+                        "Installed Imgproc cases do not support --profile-only"
+                    )
                 if matching:
                     found.update(matching)
                     canonical_ids.update(matching)
@@ -607,7 +639,9 @@ def pytest_collection_modifyitems(config, items):
             if matched:
                 selected_cases.append(item)
         if found != case_ids:
-            raise pytest.UsageError(f"Unknown --case-id: {', '.join(sorted(case_ids - found))}")
+            raise pytest.UsageError(
+                f"Unknown --case-id: {', '.join(sorted(case_ids - found))}"
+            )
         config._flagcv_selected_cases = canonical_ids
         selected = selected_cases
     deselected = [item for item in items if item not in selected]

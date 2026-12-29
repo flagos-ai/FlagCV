@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Validate Core benchmark coverage and compare cases with the same protocol."""
 
 import csv
@@ -5,7 +8,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from helpers.benchmark_protocol import check_latency
+from benchmark.protocol import check_latency
 from workloads.core import PYTHON_OPERATORS, canonical, case_id, cpp_cases, python_cases
 
 
@@ -25,7 +28,16 @@ def read_cpp(path):
         if environment["protocol"] != "flagcv-cpp-single-stream-event-and-api/1":
             raise ValueError("C++ timing protocol differs")
         expected = {case_id(config): tuple(legacy) for legacy, config in cpp_cases()}
-        fields = ("op", "height", "width", "depth", "channels", "layout", "flip_code", "input_domain")
+        fields = (
+            "op",
+            "height",
+            "width",
+            "depth",
+            "channels",
+            "layout",
+            "flip_code",
+            "input_domain",
+        )
         explicit, convenience = {}, {}
         for row in csv.DictReader(stream):
             key = row["case_id"]
@@ -35,9 +47,15 @@ def read_cpp(path):
                 raise ValueError(f"{key}: C++ correctness failed")
             samples = int(environment["samples"])
             for field in ("device", "api"):
-                values = [check_latency(x) for x in row[f"{field}_samples_us"].split(";")]
-                if len(values) != samples or median(values) != check_latency(row[f"{field}_us"]):
-                    raise ValueError(f"{key}: C++ {field} samples do not match the reported median")
+                values = [
+                    check_latency(x) for x in row[f"{field}_samples_us"].split(";")
+                ]
+                if len(values) != samples or median(values) != check_latency(
+                    row[f"{field}_us"]
+                ):
+                    raise ValueError(
+                        f"{key}: C++ {field} samples do not match the reported median"
+                    )
             destinations = {"explicit": explicit, "setDevice": convenience}
             rows = destinations[row["api"]]
             if key in rows:
@@ -49,7 +67,9 @@ def read_cpp(path):
 
 def read_python(path):
     report = json.loads(Path(path).read_text())
-    expected = {row["case_id"]: row for op in PYTHON_OPERATORS for _, row in python_cases(op)}
+    expected = {
+        row["case_id"]: row for op in PYTHON_OPERATORS for _, row in python_cases(op)
+    }
     rows = {}
     for op in PYTHON_OPERATORS:
         if op not in report:
@@ -66,11 +86,17 @@ def read_python(path):
                     raise ValueError(f"{op}: unexpected Python record {key}")
                 if canonical(row["config"]) != canonical(expected[key]["config"]):
                     raise ValueError(f"{key}: Python workload configuration differs")
-                if row.get("accuracy_checked") is not True or not row.get("kernel_dispatch"):
-                    raise ValueError(f"{key}: missing delivery dispatch or correctness evidence")
+                if row.get("accuracy_checked") is not True or not row.get(
+                    "kernel_dispatch"
+                ):
+                    raise ValueError(
+                        f"{key}: missing delivery dispatch or correctness evidence"
+                    )
                 values = [check_latency(x) for x in row["latency_samples_ms"]]
                 if not values or median(values) != check_latency(row["latency"]):
-                    raise ValueError(f"{key}: Python samples do not match the reported median")
+                    raise ValueError(
+                        f"{key}: Python samples do not match the reported median"
+                    )
                 rows[key] = row
     _inventory(rows, expected, "Python Core")
     return rows
@@ -80,7 +106,9 @@ def cpp_deltas(current, previous):
     env, current, _ = read_cpp(current)
     old_env, previous, _ = read_cpp(previous)
     if env != old_env:
-        raise ValueError("C++ measurements use different devices, toolchains or protocols")
+        raise ValueError(
+            "C++ measurements use different devices, toolchains or protocols"
+        )
     return [{"case_id": key, "op": row["op"],
              **{m + "_change_pct": 100 * (float(row[m]) / float(previous[key][m]) - 1)
                 for m in ("device_us", "api_us")}}

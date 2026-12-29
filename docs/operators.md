@@ -96,8 +96,9 @@ The `ascend` backend (CANN) is planned.
 | Operator group | Device validation coverage |
 | --- | --- |
 | Original Core (`add`, `subtract`, `multiply`, `bitwise_and`, `bitwise_not`, `flip`) | Device tests and installation checks on the devices above |
-| Extended (`inRange`, `findContours`, `blobFromImagesWithParams`) | Extended operator acceptance on BW1000 |
-| Prepared Imgproc and border operations | Representative relocated-install cases on BW1000 |
+| `bitwise_or` | C++ and Python device tests on BW1000, BW1101, W7900D and H100 |
+| Extended (`inRange`, `findContours`, `blobFromImagesWithParams`) | C++ and Python device tests on BW1000, BW1101, W7900D and H100 |
+| Prepared Imgproc and border operations | Representative relocated-install cases on BW1000, BW1101, W7900D and H100 |
 
 The operator tables describe API support. For per-device test coverage, see the
 case results in CI artifacts, Optest and pull request reports. To check whether

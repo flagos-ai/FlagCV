@@ -1,6 +1,9 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Correctness and timing workloads for multiply."""
 
-from helpers.inputs import generate_tensor_input
+from workloads.inputs import generate_tensor_input
 from workloads.core import PYTHON_SIZES, SMALL_CORRECTNESS_SIZES
 
 OP_NAME = "multiply"
@@ -10,7 +13,11 @@ _SMALL_SHAPES = SMALL_CORRECTNESS_SIZES
 TIMING_CASES = tuple(
     (shape, dtype, None) for shape in _TIMING_SHAPES for dtype in ("float32", "uint8")
 )
-FP32_REGRESSION = ((1, 4), "float32", ([[1e-8, -3.0, 0.0, 17.0]], [[2e-6, 0.25, 1.0, -2e-8]]))
+FP32_REGRESSION = (
+    (1, 4),
+    "float32",
+    ([[1e-8, -3.0, 0.0, 17.0]], [[2e-6, 0.25, 1.0, -2e-8]]),
+)
 CORRECTNESS_CASES = (
     *TIMING_CASES,
     FP32_REGRESSION,

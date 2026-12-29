@@ -14,7 +14,7 @@ from statistics import median
 from time import perf_counter
 from uuid import UUID
 
-from helpers.benchmark_protocol import MEASUREMENT_MS, measure_event_ms
+from benchmark.protocol import MEASUREMENT_MS, measure_event_ms
 
 DATA = Path(os.environ["FLAGCV_DATA_DIR"]).resolve()
 BACKEND = os.environ.get("FLAGCV_IMGP_BACKEND", "nvidia")
@@ -143,7 +143,9 @@ def evaluate_grid(plan, params):
             continue
         size = 1
         for name, block in zip(
-            item["product"], item.get("factor_blocks", [1] * len(item["product"])), strict=True
+            item["product"],
+            item.get("factor_blocks", [1] * len(item["product"])),
+            strict=True,
         ):
             size *= cdiv(params[name], block)
         grid.append(min(cdiv(size, item["block"]), item.get("limit", 2**63)))
@@ -214,7 +216,7 @@ def matching_output_roi(candidate, backing):
 
 
 def measure(calls, profile):
-    """The HIP event path reuses warm buffers. Existing NV uses Triton do_bench."""
+    """HIP Events reuse warm buffers. CUDA uses Triton do_bench."""
     import torch
 
     if VERIFY_ONLY:

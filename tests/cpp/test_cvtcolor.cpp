@@ -4,7 +4,7 @@
 #include <flagcv/flagcv.hpp>
 #include <opencv2/imgproc.hpp>
 
-#include "cuda_image.hpp"
+#include "common/cuda_image.hpp"
 
 #include <array>
 #include <cmath>
@@ -34,7 +34,7 @@ struct Case {
 };
 
 constexpr Case cases[] = {
-#include "cvtcolor_cases.inc"
+#include "common/cvtcolor_cases.inc"
 };
 static_assert(std::size(cases) == 124);
 

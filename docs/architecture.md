@@ -161,3 +161,25 @@ The runtime and provider split follows the FlagDNN approach. Python operator
 evaluation retains the case, candidate and JSON interfaces used by FlagGems.
 [FlagDNN](https://github.com/flagos-ai/FlagDNN) ·
 [FlagGems](https://github.com/flagos-ai/FlagGems)
+
+## Evaluation layout
+
+The production library and compiler do not import the evaluation packages.
+Run the Python entry points from the checkout with `python -m pytest`.
+
+| Responsibility | Location |
+| --- | --- |
+| CPU oracles and shared numerical policy | [OpenCV](../reference/opencv), [tolerance.json](../reference/tolerance.json) |
+| Native performance comparators | [OpenCV CUDA](../baseline/opencv), [ATen HIP](../baseline/aten) |
+| Case identities, fixtures and input builders | [workloads](../workloads) |
+| Device correctness and shared execution | [Python](../tests/python), [C++](../tests/cpp) |
+| Host contract tests | [tests/python/host](../tests/python/host) |
+| Timing, comparison and report validation | [protocol](../benchmark/protocol.py), [results](../benchmark/result.py), [report](../benchmark/report.py) |
+| Benchmark entry points | [Python](../benchmark/python), [C++](../benchmark/cpp), [installed Imgproc](../benchmark/imgproc) |
+
+The per-operator files in `baseline/` remain the Optest recipe entry points.
+Use `--collect-marks` for pytest node IDs and repository-relative test paths.
+Optest uses the `file` field to select all modules that declare an operator.
+Use `--list-cases` for stable workload IDs. The original path in a legacy case ID is part of its identifier.
+Installed Imgproc uses the same projective inputs and tolerance policy as the
+checkout. CMake installs these dependencies only for the selected Imgproc backend.

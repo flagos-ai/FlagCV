@@ -16,8 +16,8 @@ import numpy as np
 import torch
 from flagcv_codegen.triton_build import load_jit_function
 
-from helpers.benchmark_protocol import PROFILES
-from helpers.tolerance import array_matches
+from benchmark.protocol import PROFILES
+from tests.python.common.tolerance import array_matches
 
 run = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)

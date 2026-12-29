@@ -35,7 +35,10 @@ def operator_for(case):
 
 def benchmark_cases(operator):
     return [
-        {"case_id": case["id"], "config": {"op_name": operator, "fixture": case["data"]}}
+        {
+            "case_id": case["id"],
+            "config": {"op_name": operator, "fixture": case["data"]},
+        }
         for case in _manifest()["cases"]
         if operator_for(case) == operator
     ]

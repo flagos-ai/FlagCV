@@ -1,6 +1,9 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Correctness and timing workloads for bitwise_and."""
 
-from helpers.inputs import generate_tensor_input
+from workloads.inputs import generate_tensor_input
 from workloads.core import PYTHON_SIZES, SMALL_CORRECTNESS_SIZES
 
 OP_NAME = "bitwise_and"

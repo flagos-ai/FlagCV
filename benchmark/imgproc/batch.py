@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from flagcv_codegen.triton_build import load_jit_function
 
-from helpers.benchmark_protocol import PROFILES
+from benchmark.protocol import PROFILES
 
 run = Path(__file__).resolve().parent
 lib = c.CDLL(os.environ["FLAGCV_IMGP_FIRST_BRIDGE"])

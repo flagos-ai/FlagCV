@@ -6,12 +6,12 @@ Run the commands from the FlagCV checkout with CMake 3.23 or later and a C++17
 compiler. Python tests require Python 3.10 or later, pytest, PyTorch and OpenCV
 with an importable `cv2` module. Host tests use CPU PyTorch and OpenCV. Device
 tests use PyTorch and FlagTree for the selected backend, the vendor SDK and
-a compatible driver. C++ device tests also need OpenCV 5 with the `core` module.
+a compatible driver. C++ device tests require OpenCV 5 with the `core` and `imgproc` modules.
 Set `OpenCV_DIR` to the directory containing `OpenCVConfig.cmake`.
 
 ## Host Tests
 
-The Host profile builds the library without a vendor SDK, runs C++ and Python
+The host profile builds the library without a vendor SDK, runs C++ and Python
 tests, and checks integration with the installed package. Give `--output` a new
 directory for the logs, test XML and summary.
 
@@ -19,7 +19,7 @@ directory for the logs, test XML and summary.
 python tools/check_merge.py --profile host --output /tmp/flagcv-host
 ```
 
-For a focused Python Host test, use `python -m pytest tests/core`. To configure a
+For the Python host suite, run `python -m pytest tests/python/host`. To configure a
 library-only build without a backend, set `FLAGCV_BACKENDS` to an empty value
 and set `FLAGCV_BUILD_TESTS=OFF` and `FLAGCV_BUILD_BENCHMARKS=OFF`.
 
@@ -94,11 +94,11 @@ cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$BUILD_DIR" --parallel
 ctest --test-dir "$BUILD_DIR" -L host --no-tests=error --output-on-failure
 ctest --test-dir "$BUILD_DIR" -L "$BACKEND" --no-tests=error --output-on-failure
-GEMS_VENDOR="$BACKEND" python -m pytest -q tests/test_*.py --builtin --device cuda:0
+GEMS_VENDOR="$BACKEND" python -m pytest -q tests/python/test_*.py --builtin --device cuda:0
 ```
 
-To test a single operator, replace `tests/test_*.py` with its module, such as
-`tests/test_add.py`. See [Operator Development](operator-development.md#python-evaluation)
+To test a single operator, replace `tests/python/test_*.py` with its module, such as
+`tests/python/test_add.py`. See [Operator Development](operator-development.md#python-evaluation)
 for implementation overrides, independent references and profiling.
 
 For operator changes, cover the affected depths and channels, pitched images,
@@ -107,12 +107,26 @@ Runtime and backend changes should also cover the affected compilation, cache,
 dispatch, stream and resource-lifetime paths. For device-binding changes on a
 multi-GPU system, check SDK device restoration and `setDevice()` switching.
 
+### Repeated execution
+
+Run `ctest --test-dir "$BUILD_DIR" -R 'runtime|execution_cache' --output-on-failure`
+and `python -m pytest -q tests/python/test_execution_cache.py --builtin --device cuda:0`.
+The host trace checks compile, load and launch counts. The C++ device test
+changes streams, cutoff, destination pitch and caller-owned workspace. A
+rejected workspace must leave the next valid call usable.
+
+The Python test reuses a prepared call with the same operands on another
+stream. Pixel contents may change. After replacing storage or changing a
+layout or parameter, call the candidate again or prepare a new binding.
+The test also uses the standard reference, override and dummy-candidate
+paths. These checks work without CUDA Graph support.
+
 ## Numerical Accuracy
 
 Correctness tests and benchmark preflight checks use OpenCV CPU by default.
 Python uses the `cv2` reference and C++ uses the corresponding `cv::Mat`
 operation. Record the OpenCV version, build and CPU dispatch settings with
-the evidence. The [shared tolerance file](../helpers/tolerance.json) supplies
+the evidence. The [shared tolerance file](../reference/tolerance.json) supplies
 the same floating-point thresholds to Python and C++.
 
 | Rule | Scope |
@@ -126,6 +140,10 @@ Choose the rule using the **output** dtype and the operation's semantics.
 FP32 blob output uses the floating-point bound even for integer inputs. The
 bound applies to each element. Tests independently verify border selection,
 sampling coordinates, rounding, saturation and mask behavior.
+
+For cubic sampling with a transparent border, compare computed NaNs by
+position. Their payloads can differ across devices. Compare untouched
+destination pixels bit for bit, including the sign of zero.
 
 Directed add, subtract and multiply fixtures retain the FP32 relative bound
 of `1e-5` with zero absolute tolerance. They exercise cancellation, near-zero
@@ -146,20 +164,21 @@ reference with optimizations disabled. See `multiply_u16_saturation` in the
 ### Prepared Imgproc references
 
 The device profile includes resize, warpaffine, cvtcolor, projective,
-border_threshold and spatial_filters targets. Projective covers both
+border_threshold, spatial_filters and extended_imgproc targets.
+Projective covers both
 warpPerspective and remap. Border/threshold and spatial tests each cover
 both operators in the family.
 
 Core Python geometry tests use 48 regular cases covering the interpolation
 and border pairs in both operators, plus directed regressions. CTest uses
 the C++ projective smoke matrix and keeps the public API contract checks.
-For Comprehensive validation, configure with
+For comprehensive validation, configure with
 `-DFLAGCV_TEST_COMPREHENSIVE=ON` or pass `--comprehensive` to
 `tools/check_merge.py` to run the full C++ projective matrix. Use the
 [benchmark diagnostics](benchmark.md#prepared-imgproc) when compiler or
 profiler evidence is needed.
 
-Use OpenCV 5.0.0 with an SSE3 baseline, empty CPU_DISPATCH and IPP disabled
+Use OpenCV 5.0.0 built with `-DCPU_BASELINE=SSE3 -DCPU_DISPATCH= -DWITH_IPP=OFF`
 for the directed geometry and filter oracles. Different CPU dispatch paths
 can change sampling ties and accumulation order.
 

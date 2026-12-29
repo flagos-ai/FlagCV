@@ -148,29 +148,32 @@ to verify the runtime and both adapters against OpenCV CPU.
 
 ### Python evaluation
 
-1. Add a CPU reference in `reference/<op>.py` and a correctness test in
-   `tests/test_<op>.py`. Add argument encoding and prepared launches to the
-   [kernel candidate adapter](../helpers/kernel_candidate.py).
+1. Add a CPU reference in `reference/opencv/<op>.py` and a correctness test in
+   `tests/python/test_<op>.py`. Add argument encoding and prepared launches to the
+   [kernel candidate adapter](../tests/python/common/candidate.py).
 2. Register the [Core workload](../workloads/core.py). See the
-   [input builder](../workloads/add.py) and [benchmark](../benchmark/test_add_benchmark.py).
+   [input builder](../workloads/add.py) and [benchmark](../benchmark/python/test_add_benchmark.py).
    Python benchmarks and Optest recipes share input definitions. C++ cases
    come from the same Core definition.
 3. For an equivalent native comparator that uses the same stream and a
    preallocated output, follow the [baseline recipe](../baseline/add.py) and
    its [correctness preflight](../baseline/__recipe.py). Keep
-   [Optest registration](../conf/operators.yaml), [pytest markers](../pytest.ini)
+   [Optest registration](../conf/operators.yaml), [pytest marker discovery](../conftest.py)
    and recipe names aligned. See [baseline collection](benchmark.md#nvidia-baseline-collection-with-optest).
 
-The operator's `@pytest.mark.OP` selects its workload and CPU reference.
+Use the public operator name for the pytest marker. The root conftest registers
+markers from the OpenCV reference modules and the installed Imgproc manifest.
+Each benchmark entry point selects its workload. The marker selects the CPU
+reference and candidate for the operator.
 `--builtin` uses the production configuration. Use `--override OP:FILE[:FUNCTION]`
 for an alternative implementation or `--reference FILE:FUNCTION` to check an
 independent reference. Reports include stable case IDs.
 
 ```bash
-python -m pytest benchmark -m add --list-cases --output /tmp/add-cases.json
-python -m pytest tests/test_add.py --device cpu --ref-as-candidate
-python -m pytest tests/test_add.py --override add:/path/to/candidate.py --device cuda:0
-python -m pytest benchmark -m add --profile-only --builtin --case-id "$CASE_ID" \
+python -m pytest benchmark/python -m add --list-cases --output /tmp/add-cases.json
+python -m pytest tests/python/test_add.py --device cpu --ref-as-candidate
+python -m pytest tests/python/test_add.py --override add:/path/to/candidate.py --device cuda:0
+python -m pytest benchmark/python -m add --profile-only --builtin --case-id "$CASE_ID" \
   --profile-warmup 10 --profile-iterations 1
 ```
 
@@ -191,7 +194,7 @@ the public headers and [C++ API guide](cpp-operators.md).
 | API signatures, parameters and lifetime | [Public headers](../include/flagcv/) and [C++ API guide](cpp-operators.md) |
 | Internal kernels and variants | [Kernel registry](../kernels/registry.json) |
 | Correctness and performance workloads | [Core workloads](../workloads/) and the current [Prepared Imgproc manifest](../workloads/imgproc.json) |
-| Numerical accuracy | [Tolerance policy](../helpers/tolerance.json) and [Testing Guide](testing.md#numerical-accuracy) |
+| Numerical accuracy | [Tolerance policy](../reference/tolerance.json) and [Testing Guide](testing.md#numerical-accuracy) |
 | Per-device coverage and performance results | CI artifacts, Optest results and pull request reports |
 
 [conf/operators.yaml](../conf/operators.yaml) registers the public operators

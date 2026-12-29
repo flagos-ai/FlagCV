@@ -13,8 +13,9 @@ import numpy as np
 import torch
 import triton.testing
 
-from helpers import projective as geometry
-from helpers.benchmark_protocol import PROFILES
+from benchmark.protocol import PROFILES
+from tests.python.common import projective as geometry
+from workloads.projective import GENERAL, VALUES, geometry_inputs, map_inputs
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--profile", choices=PROFILES, default="default")
@@ -110,14 +111,14 @@ def run(row):
     depth, channels, inter, border, flag, layout = row["configuration"]
     h, w = row["destination"]
     sh, sw = row["source"]
-    host, initial = geometry.geometry_inputs(
+    host, initial = geometry_inputs(
         (sh, sw, channels), (h, w, channels), depth, 294
     )
     alignment = 4 if row.get("aligned_c4") else 1
     source, _ = make_image(host, 1, 3, alignment)
     target, backing = make_image(initial, 2, 5, alignment)
     if layout < 0:
-        matrix = tuple(map(float, row.get("matrix", geometry.GENERAL)))
+        matrix = tuple(map(float, row.get("matrix", GENERAL)))
         coefficients = matrix if flag else geometry.inverse_coefficients(matrix)
         maps, launch_layout = (), 0
     else:
@@ -131,7 +132,7 @@ def run(row):
             else:
                 x_coord = x + 0.25 - (11 if row["locality"] == "outside" else 0)
                 y_coord = y + 0.5
-        maps, launch_layout = geometry.map_inputs(h, w, flag, layout, x_coord, y_coord)
+        maps, launch_layout = map_inputs(h, w, flag, layout, x_coord, y_coord)
     reference = geometry.cv_result(host, initial, inter, border, flag, matrix, maps)
     gmaps = tuple(
         make_image(m[:, :, None] if m.ndim == 2 else m, 1, 3)[0] for m in maps
@@ -182,7 +183,7 @@ def run(row):
         coefficients=coefficients,
         maps=gmaps,
         layout=launch_layout,
-        values=geometry.constants(host.dtype, geometry.VALUES),
+        values=geometry.constants(host.dtype, VALUES),
         vector_c4=vector_c4,
         configure=provider_config,
     )
@@ -231,7 +232,7 @@ def run(row):
                 dst_cv,
                 mode | (cv2.WARP_INVERSE_MAP if flag else 0),
                 native_border,
-                geometry.VALUES,
+                VALUES,
                 native_stream,
             )
 
@@ -247,7 +248,7 @@ def run(row):
                 mode | (cv2.WARP_RELATIVE_MAP if flag else 0),
                 dst_cv,
                 native_border,
-                geometry.VALUES,
+                VALUES,
                 native_stream,
             )
 

@@ -4,8 +4,8 @@
 #include <flagcv/flagcv.hpp>
 #include <opencv2/imgproc.hpp>
 
-#include "cuda_image.hpp"
-#include "resize_reference.hpp"
+#include "common/cuda_image.hpp"
+#include "common/resize_reference.hpp"
 
 #include <algorithm>
 #include <cmath>

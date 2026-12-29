@@ -21,7 +21,9 @@ def cases(op):
     else:
         for dtype in BOUNDS:
             for h, w in DIMS:
-                for option in ((False, True) if op == "blobFromImagesWithParams" else (False,)):
+                for option in (
+                    (False, True) if op == "blobFromImagesWithParams" else (False,)
+                ):
                     yield (op, dtype, h, w, option)
 
 
@@ -34,14 +36,26 @@ def describe(case):
                       row_stride={"src": 3*w, "dst": w})
     elif op == "findContours":
         shapes = {"src": (h, w), "dst": (28*h*w + 5,)}
-        params.update(channels=1, output_dtype="int32", retrieval="tree" if option else "external",
-                      approximation="simple", input_domain="nested-binary",
-                      row_stride={"src": w, "dst": shapes["dst"][0]})
+        params.update(
+            channels=1,
+            output_dtype="int32",
+            retrieval="tree" if option else "external",
+            approximation="simple",
+            input_domain="nested-binary",
+            row_stride={"src": w, "dst": shapes["dst"][0]},
+        )
     else:
         shapes = {"src": (2*h, w, 3), "dst": (2, 3, *BLOB_SIZE)}
-        params.update(letterbox=option, swap_rb=True, mean=MEAN, scale=SCALE, border=FILL,
-                      batch=2, output_dtype="float32",
-                      row_stride={"src": 3*w, "dst": BLOB_SIZE[-1]})
+        params.update(
+            letterbox=option,
+            swap_rb=True,
+            mean=MEAN,
+            scale=SCALE,
+            border=FILL,
+            batch=2,
+            output_dtype="float32",
+            row_stride={"src": 3 * w, "dst": BLOB_SIZE[-1]},
+        )
     return dtype, shapes, params
 
 
@@ -58,10 +72,14 @@ def make_inputs(case, device):
         src[7:7+h//4, 7:7+w//4] = 255
         src[h-10:h-4, w-10:w-4] = 255
     elif dtype == "uint8":
-        src = torch.randint(0, 256, shapes["src"], dtype=torch.uint8, generator=generator)
+        src = torch.randint(
+            0, 256, shapes["src"], dtype=torch.uint8, generator=generator
+        )
     else:
         src = torch.rand(shapes["src"], generator=generator)
-    dst = torch.empty(shapes["dst"], dtype=getattr(torch, params["output_dtype"]), device=device)
+    dst = torch.empty(
+        shapes["dst"], dtype=getattr(torch, params["output_dtype"]), device=device
+    )
     return src.to(device), dst, option
 
 

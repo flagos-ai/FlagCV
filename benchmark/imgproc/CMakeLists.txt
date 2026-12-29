@@ -38,7 +38,7 @@ foreach(name IN ITEMS first geometry arithmetic_filters batch)
   target_compile_features(flagcv_imgproc_${name} PRIVATE cxx_std_17)
   add_dependencies(flagcv_imgproc_${name} flagcv_imgproc_workloads)
   target_include_directories(flagcv_imgproc_${name} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
-                             "${PROJECT_SOURCE_DIR}/tests/cpp"
+                             "${PROJECT_SOURCE_DIR}/tests/cpp/common"
                              "${FLAGCV_VALIDATION_HEADERS}")
   target_link_libraries(flagcv_imgproc_${name} PRIVATE flagcv opencv_core opencv_imgproc
                         ${live_libraries})
@@ -78,6 +78,15 @@ install(FILES first.py geometry.py arithmetic_filters.py batch.py live_support.p
         DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/benchmark/imgproc")
 install(FILES "${imgproc_manifest}" RENAME cases.json
         DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/benchmark/imgproc")
-install(FILES "${PROJECT_SOURCE_DIR}/helpers/projective.py"
-              "${PROJECT_SOURCE_DIR}/helpers/border_threshold.py"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/helpers")
+# Preserve the import paths used by the source checkout in the relocated package.
+foreach(file IN ITEMS
+    benchmark/__init__.py benchmark/protocol.py benchmark/imgproc_live.py
+    reference/tolerance.json
+    tests/__init__.py tests/python/__init__.py tests/python/common/__init__.py
+    tests/python/common/projective.py tests/python/common/border_threshold.py
+    tests/python/common/tolerance.py
+    workloads/__init__.py workloads/projective.py)
+  get_filename_component(directory "${file}" DIRECTORY)
+  install(FILES "${PROJECT_SOURCE_DIR}/${file}"
+          DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/${directory}")
+endforeach()

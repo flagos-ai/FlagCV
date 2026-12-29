@@ -4,7 +4,7 @@
 #include <flagcv/flagcv.hpp>
 #include <opencv2/imgproc.hpp>
 
-#include "cuda_image.hpp"
+#include "common/cuda_image.hpp"
 
 #include <array>
 #include <chrono>

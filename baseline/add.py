@@ -1,3 +1,6 @@
+# Copyright 2026 FlagOS Contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """OpenCV CUDA baseline recipe for add."""
 
 if __package__:

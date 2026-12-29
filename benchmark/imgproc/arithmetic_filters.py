@@ -16,9 +16,9 @@ import numpy as np
 import torch
 from flagcv_codegen.triton_build import load_jit_function
 
-from helpers import border_threshold as point
-from helpers.benchmark_protocol import PROFILES
-from helpers.tolerance import array_matches
+from tests.python.common import border_threshold as point
+from benchmark.protocol import PROFILES
+from tests.python.common.tolerance import array_matches
 
 data = Path(os.environ["FLAGCV_DATA_DIR"]).resolve()
 parser = argparse.ArgumentParser(description=__doc__)
