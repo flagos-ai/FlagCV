@@ -16,7 +16,7 @@ from reference import get_reference
 from runtime import resolve_device
 from workloads.core import python_cases
 from workloads.imgproc import benchmark_cases as installed_benchmark_cases
-from workloads.imgproc import representative_cases
+from workloads.imgproc import core_cases, operator_for, representative_cases
 
 _ROOT = Path(__file__).resolve().parent
 OPERATORS = tuple(
@@ -63,6 +63,7 @@ def pytest_addoption(parser):
         default=None,
         help="Optional device override; otherwise detect via GEMS_VENDOR/runtime",
     )
+    group.addoption("--imgproc-suite", choices=("core",))
     group.addoption("--level", choices=["core"], default="core")
     group.addoption(
         "--override", action="append", default=[], metavar="OP:FILE[:FUNCTION]"
@@ -583,6 +584,22 @@ def emit_case_list(config, operator, rows):
 
 
 def pytest_collection_modifyitems(config, items):
+    if config.getoption("imgproc_suite"):
+        conflicts = ("case_id", "profile_only", "dummy_candidate")
+        if any(config.getoption(k) for k in conflicts):
+            raise pytest.UsageError("Select the Imgproc suite or individual cases")
+        operators = {operator_for(row) for row in core_cases()}
+        names = {"test_installed_imgproc_benchmark"}
+        if not config.getoption("list_cases"):
+            names.add("test_installed_imgproc")
+        keep = [
+            item for item in items
+            if getattr(item, "originalname", None) in names
+            and _test_operator(item) in operators
+        ]
+        excluded = [item for item in items if item not in keep]
+        config.hook.pytest_deselected(items=excluded)
+        items[:] = keep
     marks = config.getoption("collect_marks")
     if marks:
         rows = [
@@ -616,7 +633,8 @@ def pytest_collection_modifyitems(config, items):
                 == "test_installed_imgproc_benchmark"
             ):
                 matching = case_ids & {
-                    row["case_id"] for row in installed_benchmark_cases(op)
+                    row["case_id"]
+                    for row in installed_benchmark_cases(op, timing=False)
                 }
                 if matching and config.getoption("profile_only"):
                     raise pytest.UsageError(

@@ -18,6 +18,8 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
+from workloads.imgproc import core_cases, timing_map
+
 from benchmark.protocol import (
     MEASUREMENT_MS, PROFILES, check_latency, event_protocol,
 )
@@ -455,7 +457,7 @@ def legacy_input(row, path):
     return hashlib.sha256(payload).hexdigest()
 
 
-def select_cases(requested, aliases, registry):
+def select_cases(requested, aliases, registry, *, timing=False):
     mapping = {case: aliases.get(case, case) for case in requested}
     if (
         not mapping
@@ -463,6 +465,9 @@ def select_cases(requested, aliases, registry):
         or not set(mapping.values()) <= registry.keys()
     ):
         raise ValueError("empty, duplicate or unknown live Imgproc case selection")
+    if timing:
+        reps = timing_map(registry[name] for name in mapping.values())
+        mapping = {case: reps[name] for case, name in mapping.items()}
     return list(dict.fromkeys(mapping.values())), mapping
 
 
@@ -484,6 +489,7 @@ def run_live(
     verify_only=False,
     expected_uuid=None,
     case_manifest=None,
+    suite=None,
     baseline_adapter=None,
     baseline="auto",
     diagnostics=False,
@@ -509,6 +515,12 @@ def run_live(
     backend = installed_backend
     hip = backend in ("amd", "hygon")
     data_cases = json.loads((package / "cases.json").read_text())
+    if suite:
+        if cases or case_manifest:
+            raise ValueError("Use --imgproc-suite without --case or --case-manifest")
+        cases = [row["id"] for row in core_cases(data_cases)]
+        if not cases:
+            raise ValueError("No suite cases in the installed package")
     registry = {row["id"]: row for row in data_cases["cases"]}
     seen, aliases = set(), {}
     if case_manifest:
@@ -535,7 +547,9 @@ def run_live(
     requested = cases or (
         [row["id"] for row in extra_cases] if case_manifest else data_cases["default"]
     )
-    selected, requested_groups = select_cases(requested, aliases, registry)
+    selected, requested_groups = select_cases(
+        requested, aliases, registry, timing=not verify_only
+    )
     if not re.fullmatch(r"[0-9a-f]{40}", install["revision"]):
         raise ValueError("installed Imgproc revision is missing")
     nv_identity = None
@@ -672,6 +686,7 @@ def run_live(
         installed=installed,
         case_manifest=str(package / "cases.json"),
         extra_manifest=str(case_manifest) if case_manifest else None,
+        imgproc_suite=suite,
         requested_case_groups=requested_groups,
         python_profile=None if verify_only else profile,
         python_timing=None if verify_only else dict(
@@ -851,6 +866,7 @@ def main():
     parser.add_argument("--backend", choices=("nvidia", "amd", "hygon"))
     parser.add_argument("--case", action="append")
     parser.add_argument("--case-manifest", type=Path)
+    parser.add_argument("--imgproc-suite", choices=("core",))
     parser.add_argument("--profile", choices=PROFILES, default="default")
     parser.add_argument("--warmup", type=int, help="Python warmup in milliseconds")
     parser.add_argument(
@@ -875,6 +891,7 @@ def main():
         verify_only=args.verify_only,
         expected_uuid=args.device_uuid,
         case_manifest=args.case_manifest,
+        suite=args.imgproc_suite,
         baseline_adapter=args.baseline_adapter,
         baseline=args.baseline,
         diagnostics=args.diagnostics,

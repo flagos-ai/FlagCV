@@ -14,7 +14,7 @@ from benchmark import imgproc_live
 from benchmark.imgproc_live import cpp_samples, hip_cpp_samples, python_samples
 from benchmark.result import installed_benchmark_details
 from tests.python.common.installed_imgproc import run_installed
-from workloads.imgproc import benchmark_cases
+from workloads.imgproc import benchmark_cases, core_cases, operator_for, timing_map
 
 
 @pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf"), None])
@@ -194,3 +194,50 @@ def test_shared_event_measurement_and_protocol(monkeypatch):
     testing = pytest.importorskip("triton.testing")
     monkeypatch.setattr(testing, "do_bench", do_bench)
     assert measure_event_ms(lambda: None, 7, 13) == 2.5
+
+
+def test_single_image_core():
+    rows = core_cases()
+    by_id = {row["id"]: row["data"] for row in rows}
+    assert len(rows) == len(by_id) == 300
+    operators = ("resize", "warpAffine", "cvtColor")
+    counts = [sum(operator_for(r) == op for r in rows) for op in operators]
+    assert counts == [92, 73, 135]
+    groups = [benchmark_cases(op, "core") for op in operators]
+    assert [len(group) for group in groups] == [92, 69, 135]
+    timed = {row["case_id"] for group in groups for row in group}
+    assert len(timed) == 296
+    for op in operators:
+        single = [
+            row for row in benchmark_cases(op, timing=False)
+            if "count" not in row["config"]["fixture"]
+        ]
+        assert {r["case_id"] for r in single} == {
+            r["id"] for r in rows if operator_for(r) == op
+        }
+    aliases = timing_map(rows)
+    for row in rows:
+        if row["id"] not in timed:
+            target = aliases[row["id"]]
+            assert target in timed
+            assert row["data"]["op"] == "warp" and row["data"]["mode"] == 3
+            assert dict(row["data"], mode=1, id=target) == by_id[target]
+
+
+def test_installed_timing_scope():
+    registry = {row["id"]: row for row in core_cases()}
+    area, linear = "warp-0333", "warp-0286"
+    pair = [area, linear]
+    select = imgproc_live.select_cases
+    assert select(pair, {}, registry)[0] == pair
+    assert select(pair, {}, registry, timing=True) == (
+        [linear], {area: linear, linear: linear}
+    )
+    assert select([area], {}, registry, timing=True)[0] == [area]
+    assert benchmark_cases("warpAffine", selected={area})[0]["case_id"] == area
+    assert len(benchmark_cases("warpAffine", selected=pair)) == 1
+    all_ids = {row["case_id"] for row in benchmark_cases("warpAffine")}
+    assert linear in all_ids and area not in all_ids
+    assert {"warp-0337", "warp-0352"} <= all_ids
+    assert len(timing_map(registry.values())) == 300
+    assert len(set(timing_map(registry.values()).values())) == 296

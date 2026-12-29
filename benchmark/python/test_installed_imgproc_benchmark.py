@@ -13,14 +13,15 @@ from workloads.imgproc import benchmark_cases
 
 @pytest.mark.parametrize("operator,case_ids", installed_cases())
 def test_installed_imgproc_benchmark(request, tmp_path, operator, case_ids):
+    suite = request.config.getoption("imgproc_suite")
     if request.config.getoption("list_cases"):
-        emit_case_list(request.config, operator, benchmark_cases(operator))
+        emit_case_list(request.config, operator, benchmark_cases(operator, suite))
         return
     selected = getattr(request.config, "_flagcv_selected_cases", set())
-    if selected:
+    if suite or selected:
         case_ids = [
-            row["case_id"] for row in benchmark_cases(operator)
-            if row["case_id"] in selected
+            row["case_id"]
+            for row in benchmark_cases(operator, suite, selected=selected or None)
         ]
     report = run_installed(request, tmp_path, case_ids, verify_only=False)
     emit(

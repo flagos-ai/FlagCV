@@ -85,7 +85,7 @@ foreach(file IN ITEMS
     tests/__init__.py tests/python/__init__.py tests/python/common/__init__.py
     tests/python/common/projective.py tests/python/common/border_threshold.py
     tests/python/common/tolerance.py
-    workloads/__init__.py workloads/projective.py)
+    workloads/__init__.py workloads/imgproc.py workloads/projective.py)
   get_filename_component(directory "${file}" DIRECTORY)
   install(FILES "${PROJECT_SOURCE_DIR}/${file}"
           DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/${directory}")

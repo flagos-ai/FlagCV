@@ -119,6 +119,45 @@ PYTHONPATH="$data:$data/compiler:${PYTHONPATH:-}" \
   --backend nvidia --verify-only --output /tmp/imgproc-verify.json
 ```
 
+Add `--imgproc-suite core` to the installed runner or pytest to select the
+single-image Core suite. Reinstall after updating the manifest. The default
+smoke selection reuses five of these cases and seven other Imgproc cases.
+Run with `--verify-only` first to check all
+300 API cases, including 30 application scenarios. Timing and benchmark
+discovery use 296 representatives. Four warpAffine AREA calls have equivalent
+LINEAR cases inside Core. The other two AREA calls retain their own timings.
+
+Full discovery and explicit selections use the same timing rule. An AREA
+case requested alone runs under its own ID. When both forms are selected,
+the installed report maps both IDs to LINEAR in `requested_case_groups`.
+Correctness runs retain both IDs. Batch resize and single-image resize
+remain separate workloads.
+
+| Operator | Correctness | Timing |
+| --- | ---: | ---: |
+| resize | 92 | 92 |
+| warpAffine | 73 | 69 |
+| cvtColor | 135 | 135 |
+
+Outside Core, the installed manifest samples parameter combinations while
+the C++ regression tests retain their directed numerical and boundary cases.
+
+- Batch resize covers every three-way combination of batch count, channels,
+  interpolation and resize geometry, including pitched batches and odd sizes.
+- Border and threshold cases cover each pair of type, channel count and
+  border or threshold mode per size. Keep all automatic thresholds, including
+  the large 8U Otsu path, and every constant-fill type and channel combination.
+- GaussianBlur and filter2D cover each three-way combination of depth, channels,
+  kernel size and border per size. GaussianBlur pairs direct and separable
+  execution. Keep the 3×3 Reflect101 cases, 11×11 U16 filters and large images.
+- Perspective and remap retain all directed map, interpolation, locality
+  and border fixtures.
+
+```bash
+python -m pytest tests/python/test_installed_imgproc.py --builtin --imgproc-suite core
+python -m pytest benchmark/python --imgproc-suite core --list-cases --output cases.json
+```
+
 Omit `--verify-only` to collect timing. Python uses the shared warmup and
 measurement budgets and the median of paired rounds. CUDA uses Triton
 `do_bench`. HIP uses current-stream Events around individual calls. The
