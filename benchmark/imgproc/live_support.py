@@ -1,7 +1,7 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Device binding, installed provider selection and common live measurements."""
+"""Device binding, backend selection and shared Imgproc measurements."""
 import ctypes
 import importlib.util
 import json
@@ -129,7 +129,7 @@ def plan(request):
         request["backend"] != observed["backend"]
         or request["target"] != observed["target"]
     ):
-        raise ValueError("compile request does not match installed device")
+        raise ValueError("compile request does not match the selected device")
     return plan_provider()[0].kernel_config(request)
 
 
@@ -294,7 +294,7 @@ def candidate_only(
 
 
 def compile_trace():
-    """Record the installed C++ compiler's actual requests and responses."""
+    """Record compiler requests and responses from the C++ runtime."""
     from flagcv_codegen import main
 
     handler = main.handle

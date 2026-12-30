@@ -1,7 +1,7 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Run, list and profile FlagCV benchmarks."""
+"""List, validate, time or profile Core and extended workloads."""
 
 import math
 from contextlib import nullcontext
@@ -10,7 +10,7 @@ from statistics import median
 
 import pytest
 
-from conftest import emit, emit_case_list
+from conftest import benchmark_level, emit, emit_case_list, emit_preflight, sample_cases
 from benchmark.result import comparison, external_result, read_json, summarize
 from benchmark.protocol import (
     MEASUREMENT_MS, PROFILES, STATEFUL_PROTOCOL, event_protocol, measure_event_ms,
@@ -217,6 +217,8 @@ def _time_case(config, op_name, candidate, args, row):
     if hasattr(candidate, "prepare"):
         candidate = candidate.prepare(*args)
     _validate_outputs(op_name, candidate, args, None, None)
+    if config.getoption("preflight_only"):
+        return None
     baseline_version = None
     native_comparator = None
     prepare_native = None
@@ -348,8 +350,15 @@ def _time_case(config, op_name, candidate, args, row):
 
 
 def run(request, config, *, op_name, make_inputs):
-    """Run the operator's Core cases from the shared inventory."""
-    inventory = tuple(python_cases(op_name))
+    """Apply workload filters before preparing the selected candidate."""
+    dtypes = config.getoption("dtypes")
+    inventory = [
+        (case, row) for case, row in python_cases(op_name)
+        if not dtypes or row["config"]["dtype"] in dtypes
+    ]
+    if not inventory:
+        pytest.skip("No matching benchmark dtype")
+    inventory = sample_cases(config, inventory)
     rows = [row for _, row in inventory]
     state = config._evaluation
     if config.getoption("list_cases"):
@@ -361,6 +370,8 @@ def run(request, config, *, op_name, make_inputs):
     device = config.getoption("device")
     workloads = [(case, row) for case, row in inventory
                  if not selected or row["case_id"] in selected]
+    if not workloads:
+        pytest.skip("No matching benchmark case")
     probe_start = len(state.records)
     by_dtype = {}
     for case, row in workloads:
@@ -375,6 +386,8 @@ def run(request, config, *, op_name, make_inputs):
 
         args = build()
         timing = _time_case(config, op_name, candidate, args, row)
+        if config.getoption("preflight_only"):
+            continue
         result = {
             "case_id": case_id,
             "legacy_case_id": row["legacy_case_id"],
@@ -395,8 +408,12 @@ def run(request, config, *, op_name, make_inputs):
         assert observed == expected, "Dummy records differ from the selected workloads"
         return
 
+    if config.getoption("preflight_only"):
+        emit_preflight(config, op_name, [row["case_id"] for _, row in workloads])
+        return
     details = [
-        {"op_name": op_name, "dtype": dtype, "level": "core", "result": results,
+        {"op_name": op_name, "dtype": dtype, "level": benchmark_level(config),
+         "mode": config.getoption("mode"), "result": results,
          "summary": summarize(results)}
         for dtype, results in by_dtype.items()
     ]

@@ -294,7 +294,7 @@ def summarize(rows):
 
 
 def installed_benchmark_details(operator, report):
-    """Convert validated installed Imgproc rows to the Optest result schema."""
+    """Convert validated Imgproc rows to the Optest result schema."""
     rows = []
     for row in report["rows"]:
         result = row["python"]

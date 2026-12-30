@@ -1,7 +1,7 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Execute installed Imgproc C++ and Triton adapters for selected cases."""
+"""Run the same Imgproc cases from a build tree or relocated installation."""
 import argparse
 import csv
 import hashlib
@@ -43,7 +43,7 @@ def elf_interpreter():
     )
     match = re.search(r"\[Requesting program interpreter: ([^\]]+)\]", headers)
     if match is None or not Path(match[1]).is_absolute():
-        raise ValueError("unable to identify the installed Python ELF loader")
+        raise ValueError("unable to identify the Python ELF loader")
     return str(Path(match[1]).resolve(strict=True))
 
 
@@ -78,7 +78,7 @@ def verify_identity(prefix, binary, env):
         (p for name, p in paths.items() if name.startswith("libflagcv.so")), None
     )
     if runtime is None or not runtime.is_relative_to(prefix):
-        raise ValueError(f"did not load relocated FlagCV from {binary}")
+        raise ValueError(f"unexpected FlagCV runtime for {binary}")
     return {
         "runtime": str(runtime),
         "opencv": {
@@ -214,7 +214,7 @@ def cpp_samples(family, case, raw):
 def python_timings(row, count, *, comparable=False):
     rounds = row.get("pairs") or row.get("samples") or []
     if len(rounds) != count:
-        raise ValueError("missing installed Python timing samples")
+        raise ValueError("missing Imgproc Python timing samples")
 
     reported = row.get("event_us")
     if reported is None:
@@ -248,7 +248,7 @@ def python_samples(case, raw, profile, verify_only, *, samples=None):
     records = [json.loads(line) for line in raw.splitlines() if line.strip()]
     rows = [row for row in records if row.get("id") == case]
     if len(rows) != 1:
-        raise ValueError(f"{case} missing or duplicate installed Python result")
+        raise ValueError(f"{case} missing or duplicate Imgproc Python result")
     row = rows[0]
     state = row.get("classification")
     admitted = (
@@ -384,7 +384,7 @@ def first_args(row):
 
 
 def first_fixtures(document):
-    """Use existing frozen parameters and IDs. No archived timing is imported."""
+    """Import only case parameters and IDs from frozen fixtures."""
     if "cases" in document:
         return document["cases"]
     if document.get("schema") == "flagcv-imgproc-archive/2":
@@ -485,6 +485,7 @@ def run_live(
     profile,
     summary,
     *,
+    build_dir=None,
     backend=None,
     verify_only=False,
     expected_uuid=None,
@@ -505,22 +506,35 @@ def run_live(
         raise ValueError(
             "warmup must be nonnegative and measurement and samples positive"
         )
-    prefix = prefix.resolve()
-    package = installed_package(prefix)
-    data = package.parents[1]
-    install = json.loads((package / "live-install.json").read_text())
+    if build_dir is None:
+        prefix = prefix.resolve()
+        package = installed_package(prefix)
+        data = package.parents[1]
+        manifest_path = package / "cases.json"
+        install = json.loads((package / "live-install.json").read_text())
+        runners = prefix / install["runners"]
+    else:
+        prefix = build_dir.resolve()
+        data = Path(__file__).resolve().parents[1]
+        cache = (prefix / "CMakeCache.txt").read_text().splitlines()
+        if f"CMAKE_HOME_DIRECTORY:INTERNAL={data}" not in cache:
+            raise ValueError("Imgproc build directory belongs to another source tree")
+        package = data / "benchmark" / "imgproc"
+        manifest_path = data / "workloads" / "imgproc.json"
+        runners = prefix / "benchmark" / "imgproc"
+        install = json.loads((runners / "live-install.json").read_text())
     installed_backend = install.get("backend", "nvidia")
     if backend is not None and backend != installed_backend:
-        raise ValueError("requested backend is not the installed runner backend")
+        raise ValueError("requested backend is not the configured runner backend")
     backend = installed_backend
     hip = backend in ("amd", "hygon")
-    data_cases = json.loads((package / "cases.json").read_text())
+    data_cases = json.loads(manifest_path.read_text())
     if suite:
         if cases or case_manifest:
             raise ValueError("Use --imgproc-suite without --case or --case-manifest")
         cases = [row["id"] for row in core_cases(data_cases)]
         if not cases:
-            raise ValueError("No suite cases in the installed package")
+            raise ValueError("No suite cases in the selected manifest")
     registry = {row["id"]: row for row in data_cases["cases"]}
     seen, aliases = set(), {}
     if case_manifest:
@@ -537,7 +551,7 @@ def run_live(
                 registry[name]["family"] != "first"
                 or first_args(registry[name]["data"]) != first_args(fixture["data"])
             ):
-                raise ValueError(f"frozen case conflicts with installed case {name}")
+                raise ValueError(f"frozen case conflicts with manifest case {name}")
             registry[name] = fixture
             seen.add(name)
             for alias in fixture.get("legacy_ids", ()):
@@ -551,7 +565,7 @@ def run_live(
         requested, aliases, registry, timing=not verify_only
     )
     if not re.fullmatch(r"[0-9a-f]{40}", install["revision"]):
-        raise ValueError("installed Imgproc revision is missing")
+        raise ValueError("Imgproc runner revision is missing")
     nv_identity = None
     if not hip:
         visible = os.environ.get("CUDA_VISIBLE_DEVICES", "")
@@ -578,11 +592,11 @@ def run_live(
             or nv_identity[-1] != "9.0"
         ):
             raise ValueError(
-                "the installed NVIDIA Imgproc adapter expects one SM90 GPU"
+                "the NVIDIA Imgproc adapter expects one SM90 GPU"
             )
-    if hip and not expected_uuid:
+    if hip and build_dir is None and not expected_uuid:
         raise ValueError(
-            "HIP live runs need --device-uuid for the selected physical card"
+            "Installed HIP runs require --device-uuid for the visible GPU"
         )
     env = dict(os.environ)
     for key in (
@@ -619,7 +633,8 @@ def run_live(
     env["PYTHONPATH"] = os.pathsep.join(
         [str(data), str(data / "compiler"), env.get("PYTHONPATH", "")]
     )
-    runners = prefix / install["runners"]
+    if build_dir is not None:
+        env["FLAGCV_PLUGIN_DIR"] = str(prefix / "lib" / "flagcv")
     env["FLAGCV_IMGP_FIRST_BRIDGE"] = str(runners / "libflagcv_imgproc_first_bridge.so")
     env["FLAGCV_IMGP_SPATIAL_BRIDGE"] = str(
         runners / "libflagcv_imgproc_spatial_bridge.so"
@@ -634,12 +649,12 @@ def run_live(
         )
     plugin = Path(device["plugin"]).resolve()
     if not plugin.is_relative_to(prefix):
-        raise ValueError("backend plugin did not come from the relocated prefix")
+        raise ValueError("backend plugin did not come from the selected FlagCV tree")
     if hip:
         plugin_runtime = resolved_hip_runtime(library_paths(plugin, env))
         if not plugin_runtime or plugin_runtime != device.get("hip_runtime"):
             raise ValueError(
-                "HIP plugin and installed Python resolve different runtime libraries"
+                "HIP plugin and Python resolve different runtime libraries"
             )
         env["FLAGCV_IMGP_HIP_RUNTIME"] = plugin_runtime
     env["FLAGCV_IMGP_EXPECTED_UUID"] = device["uuid"]
@@ -673,7 +688,7 @@ def run_live(
     provider = data / "backends" / backend / "compiler.py"
     result = dict(
         schema="flagcv-imgproc-live/2",
-        scope="current_install",
+        scope="current_install" if build_dir is None else "build_tree",
         backend=backend,
         revision=install["revision"],
         prefix=str(prefix),
@@ -684,7 +699,7 @@ def run_live(
         python_reference=python_reference,
         provider=str(provider),
         installed=installed,
-        case_manifest=str(package / "cases.json"),
+        case_manifest=str(manifest_path),
         extra_manifest=str(case_manifest) if case_manifest else None,
         imgproc_suite=suite,
         requested_case_groups=requested_groups,
@@ -862,11 +877,14 @@ def run_live(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prefix", type=Path, required=True)
+    location = parser.add_mutually_exclusive_group(required=True)
+    location.add_argument("--prefix", type=Path, help="FlagCV installation prefix")
+    location.add_argument("--build-dir", type=Path, help="Build from this checkout")
     parser.add_argument("--backend", choices=("nvidia", "amd", "hygon"))
-    parser.add_argument("--case", action="append")
+    parser.add_argument("--case", action="append", help="Imgproc case ID (repeatable)")
     parser.add_argument("--case-manifest", type=Path)
-    parser.add_argument("--imgproc-suite", choices=("core",))
+    parser.add_argument("--imgproc-suite", choices=("core",),
+                        help="Select the single-image Core suite instead of --case")
     parser.add_argument("--profile", choices=PROFILES, default="default")
     parser.add_argument("--warmup", type=int, help="Python warmup in milliseconds")
     parser.add_argument(
@@ -874,8 +892,10 @@ def main():
     )
     parser.add_argument("--benchmark-samples", type=int, help="Python paired rounds")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--verify-only", action="store_true")
-    parser.add_argument("--device-uuid")
+    parser.add_argument("--verify-only", action="store_true",
+                        help="Check C++ and Python outputs without timing")
+    parser.add_argument("--device-uuid",
+                        help="Physical GPU UUID, required for installed HIP runs")
     parser.add_argument(
         "--diagnostics", action="store_true", help="record compiler traces"
     )
@@ -887,6 +907,7 @@ def main():
         args.case,
         args.profile,
         args.output,
+        build_dir=args.build_dir,
         backend=args.backend,
         verify_only=args.verify_only,
         expected_uuid=args.device_uuid,

@@ -1,7 +1,8 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Measure installed perspective transforms and remap operations."""
+"""Verify and benchmark warpPerspective and remap."""
+
 import argparse
 import json
 from functools import lru_cache

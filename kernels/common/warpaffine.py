@@ -126,20 +126,14 @@ def _warp_nearest(src_ptr, dst_ptr, M00, M01, M02, M10, M11, M12, src_h, src_w, 
         cx = _bm(ix, src_w, BORDER_X)
         cy = _bm(iy, src_h, BORDER_Y)
 
-    # Row pitch in ELEMENTS, not src_w*cn: a GpuMat's step is padded for alignment, so
-    # recomputing the pitch from the width reads the wrong row on every row but the first.
+    # Use the element stride to preserve row padding.
     base = cy.to(tl.int64) * src_rs + cx.to(tl.int64) * cn
-    # BORDER_TRANSPARENT (NEAREST): write only where the rounded source point is inside, using
-    # the CPU's own unsigned range test -- `(unsigned)cvRound(sx) < W && (unsigned)cvRound(sy) < H`.
-    # The destination is never read, so "skip" and "write the old value" are the same thing for
-    # the pixels that are skipped; the store mask is the whole rule.
+    # Transparent nearest sampling preserves dst outside the rounded source bounds.
     store_mask = m & inside if TRANSPARENT else m
     for c in tl.static_range(cn):
         v = tl.load(src + base + c, mask=m & inside, other=0)
         if BORDER == 0:
-            # The border value is a Scalar carried per channel, NOT one value repeated:
-            # cv2.warpAffine(..., borderValue=(10,20,30)) fills (10,20,30), and a scalar
-            # fills (v,0,0). Collapsing it to one number is wrong for every channel but 0.
+            # An OpenCV scalar v fills (v, 0, 0), not (v, v, v).
             if c == 0:
                 bv = bv0
             elif c == 1:

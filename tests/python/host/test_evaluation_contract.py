@@ -248,6 +248,9 @@ def test_dummy_bypass_fails(suite):
         ["--dummy-report", "unused.json"],
         ["--case-id", "case", "--case-id", "case"],
         ["--profile-iterations", "0"],
+        ["--preflight-only", "--list-cases"],
+        ["--mode", "graph"],
+        ["--level", "comprehensive", "--imgproc-suite", "core"],
     ],
 )
 def test_invalid_options_are_usage_errors(suite, args):
@@ -301,6 +304,68 @@ def write_add_benchmark(suite, fixtures):
     target = suite.path / path
     target.parent.mkdir(parents=True)
     target.write_text((ROOT / path).read_text() + fixtures)
+
+
+def test_default_preflight_runs_candidate_without_timing(suite):
+    write_add_benchmark(
+        suite,
+        """
+import sys
+from benchmark.python import runner
+from tests.python.common import candidate
+
+@pytest.fixture(autouse=True)
+def fake_kernel(monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "make_inputs", lambda *a: (1,))
+    monkeypatch.setattr(candidate, "candidate_for", lambda *a: lambda x: x + 1)
+    def validate(op, call, args, *unused):
+        assert call.source == "builtin" and call(*args) == 2
+    monkeypatch.setattr(runner, "_validate_outputs", validate)
+    monkeypatch.setattr(runner, "_measure_ms", lambda *a, **kw: pytest.fail("timed"))
+""",
+    )
+    suite.runpytest_subprocess(
+        "benchmark", "--quick", "--mode", "kernel", "--preflight-only",
+        "--record", "json", "--output", "preflight.json",
+    ).assert_outcomes(passed=1)
+    row = json.loads((suite.path / "preflight.json").read_text())["add"]
+    assert row == {"result": "passed", "preflight_cases": [
+        next(python_cases("add"))[1]["case_id"]
+    ]}
+
+
+def test_first_parameter_preserves_each_operator(suite):
+    suite.makepyfile("""
+import pytest
+@pytest.mark.parametrize("op", [
+    pytest.param(1, marks=pytest.mark.resize),
+    pytest.param(2, marks=pytest.mark.warpAffine),
+])
+@pytest.mark.parametrize("size", [1, 2])
+def test_image(op, size, pytestconfig):
+    assert size == 1 and pytestconfig.option.builtin
+    pytestconfig._evaluation.observe(lambda: op, "builtin")()
+""")
+    suite.runpytest_subprocess("--first-parameter-only", "--builtin").assert_outcomes(
+        passed=2, deselected=2
+    )
+
+
+def test_quick_inventory_matches_operator_defaults(tmp_path):
+    from workloads.imgproc import representative_cases
+
+    report = tmp_path / "quick.json"
+    subprocess.run(
+        [sys.executable, "-m", "pytest", "benchmark", "--quick",
+         "--list-cases", "--output", str(report)],
+        cwd=ROOT, check=True,
+    )
+    rows = json.loads(report.read_text())["benchmarks"]
+    assert {r["level"] for r in rows} == {"comprehensive"}
+    cases = {r["op_name"]: [c["case_id"] for c in r["cases"]] for r in rows}
+    for op, ids in representative_cases().items():
+        assert cases[op] == ids[:1]
+    assert all(len(ids) == 1 for ids in cases.values())
 
 
 def test_benchmark_rejects_timer_that_bypasses_candidate(suite):
@@ -615,7 +680,8 @@ def test_configuration(pytestconfig, monkeypatch):
     monkeypatch.setattr(benchmark, "_measure_ms", measure)
     from workloads.core import python_cases
     _, row = next(python_cases("add"))
-    report = benchmark._time_case(pytestconfig, "add", lambda: None, (), row)
+    candidate = pytestconfig._evaluation.observe(lambda: None, "builtin")
+    report = benchmark._time_case(pytestconfig, "add", candidate, (), row)
     assert called == [report["warmup_ms"]] * pytestconfig.option.benchmark_samples
     assert len(called) == EXPECTED_SAMPLES
     assert report["warmup_ms"] == EXPECTED_WARMUP

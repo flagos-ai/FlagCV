@@ -8,37 +8,11 @@
 
 #include "backends/backend.hpp"
 
-/*
- * The plugin table for any vendor whose driver API has the CUDA shape: init,
- * get device, retain its primary context, push/pop that context, load a
- * module from bytes, get a function from it, launch with an argument array.
- *
- * That covers NVIDIA (cuda.h), Iluvatar (its CUDA-compatible cuda.h), Hygon
- * (hip), MThreads (musa) and T-Head (hggc). Each plugin supplies an `Api`
- * struct naming its own types and calls; the flow below is written once so
- * the five cannot drift apart. A platform whose API does not have that shape
- * (Ascend: runtime binary registration plus a packed argument buffer)
- * implements the table itself.
- *
- * The `Api` contract:
- *
- *   name()                    short name for error messages
- *   Status, success()         result type and its success value
- *   Device, Context, Module, Function
- *   init()                    driver initialisation
- *   device_get(Device*, int)  device index -> handle
- *   primary_ctx_retain/release
- *   ctx_push(Context) / ctx_pop(Context*)
- *   module_load_data(Module*, const void*)
- *   module_get_function(Function*, Module, const char*)
- *   module_unload(Module)
- *   launch_kernel(Function, gx, gy, gz, block, shared, void* stream, void**
- * args) device_key(Device, std::string&)   stable cache identity target(Device,
- * std::string&)       "<triton backend>:<arch>:<warp size>"
- *   shared_optin_limit(Device)         device cap on dynamic shared memory
- *   set_shared(Function, int)          raise the kernel's dynamic shared limit
- *   shared_optin_threshold()           above this, set_shared is required
- */
+// Each module-based driver supplies an Api with its SDK types and calls.
+// The shared implementation owns context binding, loading and launch.
+// device_key identifies the cache namespace. target reports the Triton
+// backend, architecture and warp size. shared_optin_threshold determines
+// when a kernel needs an explicit dynamic shared memory limit.
 
 namespace flagcv {
 namespace driver {

@@ -5,18 +5,20 @@
 
 import importlib.util
 import json
-import os
 from functools import lru_cache
 from pathlib import Path
 
 import pytest
 
 from benchmark.protocol import PROFILES
+from benchmark.report import METRICS, benchmark_table
 from reference import get_reference
 from runtime import resolve_device
 from workloads.core import python_cases
 from workloads.imgproc import benchmark_cases as installed_benchmark_cases
-from workloads.imgproc import core_cases, operator_for, representative_cases
+from workloads.imgproc import DEPTHS, core_cases, operator_for, representative_cases
+
+pytest_plugins = ("tests.python.common.installed_imgproc",)
 
 _ROOT = Path(__file__).resolve().parent
 OPERATORS = tuple(
@@ -63,32 +65,58 @@ def pytest_addoption(parser):
         default=None,
         help="Optional device override; otherwise detect via GEMS_VENDOR/runtime",
     )
-    group.addoption("--imgproc-suite", choices=("core",))
-    group.addoption("--level", choices=["core"], default="core")
+    group.addoption("--imgproc-suite", choices=("core",),
+                    help="Select only the single-image Imgproc Core suite")
+    group.addoption(
+        "--level", choices=("core", "comprehensive"), default=None,
+        help="Select curated cases or the full inventory (benchmark default)",
+    )
+    group.addoption("--mode", choices=("kernel",), default="kernel",
+                    help="Measure device Event latency without Graph replay")
+    group.addoption("--quick", action="store_true",
+                    help="Run one case per marked operator")
+    group.addoption("--first-parameter-only", action="store_true",
+                    help="Keep the first parameter set per test function and operator")
+    group.addoption("--preflight-only", action="store_true",
+                    help="Check benchmark outputs without timing")
     group.addoption(
         "--override", action="append", default=[], metavar="OP:FILE[:FUNCTION]"
     )
     group.addoption("--dummy-candidate", choices=OPERATORS)
     group.addoption("--dummy-report", type=Path)
     group.addoption(
-        "--builtin", action="store_true", help="Use the in-tree Triton kernels"
+        "--builtin", action="store_true", help="Use in-tree kernels (default)"
     )
     group.addoption("--ref-as-candidate", action="store_true")
-    group.addoption("--list-cases", action="store_true")
-    group.addoption("--profile-only", action="store_true")
+    group.addoption(
+        "--list-cases", action="store_true",
+        help="Write the benchmark inventory to JSON without running kernels",
+    )
+    group.addoption("--profile-only", action="store_true",
+                    help="Profile one Core or extended workload selected by --case-id")
     group.addoption("--profile-warmup", type=int, default=10)
     group.addoption("--profile-iterations", type=int, default=1)
-    group.addoption("--case-id", action="append", default=[])
-    group.addoption("--record", choices=["none", "log", "json"], default="none")
-    group.addoption("--output", type=Path)
+    group.addoption("--case-id", action="append", default=[],
+                    help="Select a benchmark case by current or legacy ID (repeatable)")
+    group.addoption("--metrics", action="append", choices=tuple(METRICS),
+                    help="Table metric to display (repeatable)")
+    group.addoption("--dtypes", action="append", choices=DEPTHS,
+                    help="Benchmark input dtype to include (repeatable)")
     group.addoption(
-        "--baseline", choices=("auto", "opencv-cuda", "none"), default="auto"
+        "--record", choices=["none", "log", "json"], default="none",
+        help="Print benchmark tables by default, log JSON or save a JSON report",
+    )
+    group.addoption("--output", type=Path,
+                    help="JSON path for --list-cases or --record json")
+    group.addoption(
+        "--baseline", choices=("auto", "opencv-cuda", "none"), default="auto",
+        help="Select a native comparator automatically or disable it with none",
     )
     group.addoption("--benchmark-profile", choices=tuple(PROFILES), default="default",
                     help="Python timing preset: default 25 ms, long 1000 ms warmup")
-    group.addoption("--warmup", type=int, help="Non-Graph warmup in milliseconds")
+    group.addoption("--warmup", type=int, help="Python warmup in milliseconds")
     group.addoption(
-        "--iter", type=int, help="Non-Graph measurement budget in milliseconds"
+        "--iter", type=int, help="Python measurement budget in milliseconds"
     )
     group.addoption(
         "--base-data", type=Path, help="External NVIDIA baseline collected by Optest"
@@ -112,14 +140,24 @@ def pytest_configure(config):
         return bool(config.getoption(name))
 
     modes = ("override", "builtin", "dummy_candidate", "ref_as_candidate", "list_cases")
-    if os.environ.get("FLAGCV_OPTEST") == "1" and not any(
-        enabled(mode) for mode in modes
-    ):
+    # Discovery must not select a candidate or require device execution.
+    if not any(enabled(mode) for mode in modes):
         config.option.builtin = True
     if sum(enabled(mode) for mode in modes) > 1:
         raise pytest.UsageError(
             "Choose one of --override, --builtin, --dummy-candidate, "
             "--ref-as-candidate or --list-cases"
+        )
+    if enabled("imgproc_suite"):
+        if config.option.level == "comprehensive":
+            raise pytest.UsageError("--imgproc-suite core requires --level core")
+        config.option.level = "core"
+    if enabled("preflight_only") and any(
+        enabled(name) for name in ("profile_only", "list_cases", "dummy_candidate")
+    ):
+        raise pytest.UsageError(
+            "--preflight-only conflicts with --profile-only, --list-cases "
+            "and --dummy-candidate"
         )
     if enabled("dummy_report") and not enabled("dummy_candidate"):
         raise pytest.UsageError("--dummy-report requires --dummy-candidate")
@@ -378,7 +416,8 @@ class Evaluation:
         )
         requires_timing = (
             self.config.getoption("ref_as_candidate")
-            and (Path(__file__).resolve().parent / "benchmark") in item.path.parents
+            and not self.config.getoption("preflight_only")
+            and (_ROOT / "benchmark") in item.path.parents
         )
         if (
             validating
@@ -410,6 +449,11 @@ class Evaluation:
                 reference_candidate_calls=self.calls,
             )
         self.results[item.nodeid] = result
+
+    def pytest_terminal_summary(self, terminalreporter):
+        if self.config.getoption("record") != "log":
+            for line in benchmark_table(self.payload, self.config.getoption("metrics")):
+                terminalreporter.write_line(line)
 
     def pytest_collectreport(self, report):
         if report.failed:
@@ -525,14 +569,6 @@ def _override_candidates(pytestconfig):
 @pytest.fixture
 def candidate(request):
     config = request.config
-    if not any(
-        config.getoption(name)
-        for name in ("dummy_candidate", "ref_as_candidate", "override", "builtin")
-    ):
-        pytest.skip(
-            "Select a candidate with --builtin, --override, --dummy-candidate "
-            "or --ref-as-candidate"
-        )
     operator = _test_operator(request.node)
     if operator is None:
         raise pytest.UsageError(f"No operator marker on {request.node.nodeid}")
@@ -573,17 +609,59 @@ def emit(config, data):
     payload.update({key: value for key, value in data.items() if key != "benchmarks"})
 
 
+def sample_cases(config, cases):
+    """Apply smoke selection after filtering, preserving explicit case IDs."""
+    if not config.getoption("case_id") and (
+        config.getoption("quick") or config.getoption("first_parameter_only")
+    ):
+        return cases[:1]
+    return cases
+
+
+def emit_preflight(config, operator, ids):
+    emit(config, {operator: {"result": "passed", "preflight_cases": ids}})
+
+
+def benchmark_level(config):
+    return config.getoption("level") or "comprehensive"
+
+
 def emit_case_list(config, operator, rows):
     emit(config, {
         "schema_version": "flaggems.benchmark-case-list/v2",
         "benchmarks": [{
-            "op_name": operator, "level": config.getoption("level"),
+            "op_name": operator, "level": benchmark_level(config),
             "phase": "timing", "cases": rows,
         }],
     })
 
 
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
+    quick = config.getoption("quick")
+    preflight = config.getoption("preflight_only")
+    sample = quick or config.getoption("first_parameter_only")
+    if sample or preflight:
+        seen, keep, excluded = set(), [], []
+        # A parametrized Imgproc entry point covers several distinct operators.
+        operators_only = quick and any(_test_operator(item) for item in items)
+        for item in items:
+            benchmark = (_ROOT / "benchmark") in item.path.parents
+            op = _test_operator(item)
+            key = (benchmark, op, None if operators_only else item.nodeid.split("[")[0])
+            if (
+                (preflight and not benchmark)
+                or (operators_only and not op)
+                or (sample and key in seen)
+            ):
+                excluded.append(item)
+            else:
+                keep.append(item)
+                seen.add(key)
+        if preflight and not keep:
+            raise pytest.UsageError("--preflight-only requires a benchmark test")
+        config.hook.pytest_deselected(items=excluded)
+        items[:] = keep
     if config.getoption("imgproc_suite"):
         conflicts = ("case_id", "profile_only", "dummy_candidate")
         if any(config.getoption(k) for k in conflicts):
@@ -638,7 +716,7 @@ def pytest_collection_modifyitems(config, items):
                 }
                 if matching and config.getoption("profile_only"):
                     raise pytest.UsageError(
-                        "Installed Imgproc cases do not support --profile-only"
+                        "Prepared Imgproc cases do not support --profile-only"
                     )
                 if matching:
                     found.update(matching)

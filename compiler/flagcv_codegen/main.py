@@ -1,17 +1,10 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""External compiler entry point.
+"""Serve identification and compile requests over stdin and stdout.
 
-The core runtime starts this once, as a long-lived child process, and sends it
-every compile request for the life of the host process. Paying the Python and
-Triton import once is what makes out-of-process compilation affordable;
-keeping it out of process is what lets the core library link no Python and no
-platform toolchain.
-
-Protocol: one JSON object per line in each direction, over the child's stdin
-and stdout. Every response echoes the request ``id`` and carries ``ok``; a
-failure carries ``error`` instead of a result. Requests:
+Each line carries one JSON object. Responses echo the request ID and set
+``ok`` to indicate success. Failures include an ``error`` message.
 
   {"id": 1, "op": "identify", "backend": "nvidia"}
       -> {"id": 1, "ok": true, "identity": "<hex digest>"}
@@ -27,13 +20,9 @@ failure carries ``error`` instead of a result. Requests:
           "grid": [{"product": ["width", "CHANNELS"], "block": 512},
                    {"product": ["height"], "block": 4}, 1]}
 
-For a grid dimension with a product, an optional positive ``limit`` caps
-the computed extent. The provider can use another dimension to cover the
-remaining tiles, as the CUDA pitched kernels do for images with many rows.
-
-Runtime parameter values never reach this process: only their types do, so a
-new image size reuses the compiled artifact. Each platform provider lives in
-backends/<platform>/compiler.py and supplies identity, tuning and ABI validation.
+An optional positive grid ``limit`` caps an axis. The provider can fold
+remaining tiles into another dimension. Runtime scalars contribute types
+and optional divisibility hints. Only constexpr values specialize by value.
 """
 
 import importlib.util
@@ -88,9 +77,7 @@ def handle(request):
 
 
 def main():
-    # Protocol replies get a private copy of stdout; fd 1 is then pointed at
-    # stderr so stray prints from Triton or a provider cannot corrupt the
-    # stream the runtime is parsing.
+    # Isolate protocol replies from provider and Triton prints on stdout.
     replies = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)
 
@@ -102,7 +89,6 @@ def main():
             request = json.loads(line)
             request_id = request.get("id")
             response = dict(handle(request), ok=True)
-        # Every failure goes back to the caller rather than ending the process.
         except Exception as error:
             traceback.print_exc(file=sys.stderr)
             response = {"ok": False, "error": f"{type(error).__name__}: {error}"}

@@ -57,7 +57,10 @@ count and obtain the output shape.
 | `GaussianBlur` | 8U, 16U, 32F, 64F | Prepared Gaussian smoothing |
 | `filter2D` | 8U, 16U, 16S, 32F, 64F | Prepared correlation with optional output depth |
 
-See [Spatial Filters](spatial-filters.md) for supported depth combinations.
+Both filters accept one to four interleaved channels and support `CONSTANT`
+(zero), `REPLICATE`, `REFLECT` and `REFLECT_101` borders. Both preserve input
+depth by default. For `filter2D`, 8U input also permits 16U, 16S, 32F or 64F
+output. Both 16U and 16S inputs also permit 32F or 64F output.
 
 ### Image Processing
 
@@ -86,10 +89,9 @@ See [Spatial Filters](spatial-filters.md) for supported depth combinations.
 | AMD (`amd`) | W7900D | ROCm / FlagTree |
 | Hygon (`hygon`) | BW1000, BW1101 | DTK / FlagTree |
 
-The device list reflects validation of the original six Core operators. The
-[Testing Guide](testing.md#device-tests) lists the validated toolchain versions.
-Backend previews include `iluvatar` (CoreX), `mthreads` (MUSA) and `thead` (PPU).
-The `ascend` backend (CANN) is planned.
+The table covers the original Core operators. See [device setup](testing.md#device-tests)
+for SDK and FlagTree versions. Preview plugins include `iluvatar` (CoreX),
+`mthreads` (MUSA) and `thead` (PPU).
 
 ## Validation and Performance
 
@@ -100,7 +102,5 @@ The `ascend` backend (CANN) is planned.
 | Extended (`inRange`, `findContours`, `blobFromImagesWithParams`) | C++ and Python device tests on BW1000, BW1101, W7900D and H100 |
 | Prepared Imgproc and border operations | Representative relocated-install cases on BW1000, BW1101, W7900D and H100 |
 
-The operator tables describe API support. For per-device test coverage, see the
-case results in CI artifacts, Optest and pull request reports. To check whether
-a case meets a performance target, use its speedup against an eligible baseline
-under the [benchmarking protocol](benchmark.md).
+Check CI artifacts, Optest and PR reports for individual cases. See
+[benchmark comparisons](benchmark.md#native-baselines) for speedup criteria.

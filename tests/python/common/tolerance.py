@@ -69,7 +69,7 @@ def assert_output_close(actual, expected):
 
 
 def array_matches(actual, expected, *, bitwise=False):
-    """Apply the same policy to NumPy arrays returned by the installed verifier."""
+    """Apply the same policy to NumPy arrays returned by the Imgproc verifier."""
     import numpy as np
 
     if actual.shape != expected.shape or actual.dtype != expected.dtype:

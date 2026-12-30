@@ -1,7 +1,8 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Measure installed resize, affine transform and color conversion kernels."""
+"""Verify and benchmark resize, warpAffine and cvtColor."""
+
 import argparse
 import ctypes
 import importlib.util

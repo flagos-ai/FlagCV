@@ -1,7 +1,7 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Select representative installed Imgproc workloads for operator evaluation."""
+"""Select Prepared Imgproc workloads for correctness and benchmarking."""
 
 import json
 from functools import lru_cache
@@ -20,6 +20,21 @@ _FILTERS = {
 @lru_cache(maxsize=1)
 def _manifest():
     return json.loads(_MANIFEST.read_text())
+
+
+# OpenCV 5 encodes the channel count above the five depth bits.
+DEPTHS = ("uint8", "int8", "uint16", "int16", "int32", "float32", "float64", "float16")
+
+
+def input_dtype(data):
+    """Return the input dtype of an Imgproc fixture, including batch resize."""
+    if isinstance(data, str):
+        return DEPTHS[int(data.split("-")[3]) % 32]
+    if "configuration" in data:
+        return data["configuration"][0]
+    if "count" in data:
+        return "uint8"
+    return {"8U": "uint8", "16U": "uint16", "32F": "float32"}[data["depth"]]
 
 
 def operator_for(case):
@@ -60,7 +75,7 @@ def timing_map(rows):
 def core_cases(manifest=None, *, timing=False):
     """Keep every Core API case for correctness and one vote per workload."""
     rows = (_manifest() if manifest is None else manifest)["cases"]
-    rows = [row for row in rows if row.get("subset") == "core"]
+    rows = [r for r in rows if r["family"] == "first" and r.get("subset") == "core"]
     return _representatives(rows) if timing else rows
 
 
@@ -69,11 +84,13 @@ def _representatives(rows):
     return [row for row in rows if mapping[row["id"]] == row["id"]]
 
 
-def benchmark_cases(operator, suite=None, *, selected=None, timing=True):
+def benchmark_cases(operator, suite=None, *, selected=None, timing=True, level=None):
+    """List all matching IDs or just their distinct timing representatives."""
     rows = core_cases() if suite else _manifest()["cases"]
     rows = [
         row for row in rows if operator_for(row) == operator
         and (selected is None or row["id"] in selected)
+        and (selected or level != "core" or row.get("subset") == "core")
     ]
     return [
         {

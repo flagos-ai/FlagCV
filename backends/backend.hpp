@@ -6,18 +6,9 @@
 #include <stddef.h>
 
 /*
- * Private plugin interface: the contract between the core and one platform.
- * Never installed as public API.
- *
- * A plugin does three things: bind a device, turn a compiled kernel into
- * something launchable, and launch it on a stream. Everything above that
- * (validation, kernel choice, caching, compiling) is platform-neutral and
- * stays in the core or the external compiler.
- *
- * A plugin must not include a core internal header. It receives compiled
- * bytes, launch geometry and an argument array as plain data, so adding a
- * field to a core struct is not an ABI break for every platform. The table is
- * plain C so a plugin built by another compiler still loads.
+ * Private C ABI for device binding, module loading and kernel launch.
+ * Pass plain data across the plugin boundary. Plugins must not depend on
+ * internal core headers or C++ object layouts.
  *
  * Every int-returning entry returns 0 on success; on failure it returns
  * non-zero and last_error() describes the failure on the calling thread.

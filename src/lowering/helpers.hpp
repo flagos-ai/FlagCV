@@ -132,14 +132,7 @@ inline void require_integer(const ImageSpec& image) {
   }
 }
 
-/*
- * An operation mask is single-channel 8-bit, as in OpenCV.
- *
- * Mask semantics are "do not write", not "write zero": where the mask is zero
- * the destination keeps its prior contents, so a masked call must pass an
- * initialized dst. Kernels get this by folding the mask into the store
- * predicate. See docs/operator-development.md.
- */
+// Zero-mask pixels retain the initialized destination through masked stores.
 inline void require_mask(const ImageSpec& mask, const ImageSpec& dst) {
   if (mask.width != dst.width || mask.height != dst.height) {
     throw std::invalid_argument("mask extent must match the destination");

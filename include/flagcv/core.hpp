@@ -6,25 +6,9 @@
 #include <flagcv/gpumat.hpp>
 #include <flagcv/handle.hpp>
 
-/*
- * Per-element arithmetic and logic, comparison, reduction, channel handling.
- * Mirrors opencv2/core.hpp, so a declaration added here keeps the OpenCV name
- * and argument order.
- *
- * Signature convention:
- *
- *   void add(Handle& handle,
- *            const GpuMat& src1,
- *            const GpuMat& src2,
- *            const GpuMat& dst,
- *            Stream stream = nullptr);
- *
- * `handle` leads because it carries the backend and the kernel cache;
- * `stream` trails with a default so the common call reads like OpenCV. Calls
- * enqueue on the supplied stream. The caller keeps buffers, stream and Handle
- * alive until the work completes. The allocation and stream must belong to
- * the Handle's device. See docs/cpp-operators.md.
- */
+// Explicit overloads take a Handle first. Both forms accept a trailing stream.
+// Use buffers and a stream on the Handle's device. Keep the Handle, stream
+// and buffers alive through completion. See docs/cpp-operators.md.
 namespace flagcv {
 
 /*

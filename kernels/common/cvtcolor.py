@@ -12,13 +12,8 @@
 # follow modules/imgproc/src/color*.simd_helpers.hpp, color_*.simd.hpp and color_lab.cpp.
 # Floating-point conversions use the operation groupings described at each branch.
 #
-# DELIBERATELY ABSENT: HSV2BGR and the HLS pair. Those are float32 in OpenCV, and the same
-# build rounds differently in its SIMD body than in its scalar tail (SIMD truncates the
-# final *255, the tail rounds). The answer for one pixel therefore depends on where it sits
-# in the row. A fixed CPU build/input is deterministic, but these conversions are outside
-# this module's selected portable numerical target and are refused explicitly.
-#
-# The compiler builds an explicit signature with channel and operation constexprs.
+# OpenCV's SIMD body truncates the final scale by 255 for reverse HSV and
+# HLS while the scalar tail rounds. These position-dependent routes are excluded.
 # Lowering supplies runtime strides and alignment or divisibility hints.
 
 import triton
@@ -155,15 +150,13 @@ T_LV = tl.constexpr(T_LU + 65536)
 DEFAULT_CONFIG = {"BLOCK": 256, "num_warps": 4}
 
 
-# Compile-time groups (fields of CodeSpec in src/runtime/cvtcolor.hpp):
-# SCN/DCN: source/destination channels; OP/BLUE: family and channel order/Bayer polarity.
-# I0..I3: output channel sources (-1 inserts opaque alpha); INV: conversion direction.
-# HR: integer hue range (180/256); GB: packed green bits (5/6).
-# SWG: Bayer start-with-green phase; ORD: packed/semi-planar chroma byte order.
-# E0..E8: row-major 3x3 coefficients, already channel-swapped by the host.
-# U16/F32 select depth; F32_CPU_SEPARATE4 selects the identified CPU arithmetic profile.
-# Runtime cols/rows count output pixels; uv_rs is the chroma-plane element offset,
-# not a row stride. sdiv/hdiv and t32/t16/t64 are typed lookup-table pointers.
+# CodeSpec (src/imgproc/cvtcolor_spec.hpp) supplies conversion constants.
+# SCN/DCN count channels. I0..I3 select sources (-1 inserts opaque alpha).
+# BLUE selects channel order or Bayer polarity. SWG selects the green phase.
+# INV selects direction, GB the packed green width and ORD chroma byte order.
+# HR controls both the hue table and negative-hue wrap (180 or 256).
+# E0..E8 already include the host's channel swap. Linear codes bypass sRGB.
+# uv_rs is the chroma-plane element offset, despite its stride-like name.
 @triton.jit
 def _cvtcolor_cpu_kernel(src_ptr, dst_ptr, sdiv_ptr, hdiv_ptr, t32_ptr, t16_ptr, t64_ptr,
                          cols, src_rs, dst_rs, uv_rs, rows,
@@ -180,34 +173,12 @@ def _cvtcolor_cpu_kernel(src_ptr, dst_ptr, sdiv_ptr, hdiv_ptr, t32_ptr, t16_ptr,
                          E6: tl.constexpr, E7: tl.constexpr, E8: tl.constexpr,
                          SRGB: tl.constexpr,
                          BLOCK: tl.constexpr, COL_GRID_LIMIT: tl.constexpr):
-    """BLOCK output pixels of ONE row per program.
+    """Process a row tile using independent pitches.
 
-    Two dimensions rather than a flat pass over pixels: a GpuMat's row pitch is not
-    cols*channels (OpenCV pads the allocation -- a 4x3 CV_8UC4 GpuMat reports step=512),
-    so a flat index must divide by cols to find the row. Addressing row and column
-    separately costs nothing and removes the division, and it is the same shape the
-    resize kernels use.
-
-    `I0..I3` are the destination channel sources for OP_PERMUTE only (-1 = opaque alpha for the output depth).
-    `BLUE` is the blue index (0 for BGR order, 2 for RGB). `INV` selects the inverse
-    direction for OP_YUV / OP_YCRCB, and the decode direction for OP_PACKED. `HR` is the
-    hue range: 180 for BGR2HSV, 256 for BGR2HSV_FULL -- the CPU adds hr to a negative hue,
-    so the two differ by this constant and not only by the hdiv table. `GB` is the packed
-    format's green-bit count (6 for 565, 5 for 555) and is unused by every other op.
-
-    `E0..E8` are the 3x3 coefficient table of OP_XYZ / OP_LAB / OP_LUV, already in the order
-    the CPU's constructor produces -- including the blueIdx swap, which the CPU applies to the
-    matrix itself and which is therefore a property of the CODE, not something this kernel
-    re-derives. `SRGB` is false for the linear ("L") codes, which differ only in whether the
-    transfer function is applied: linearRGB means tab[i] = 8*i, i.e. no gamma table at all.
-
-    Three table pointers, not one, because their element types differ and a pointer's type is
-    what Triton uses for the load: `t32` is int32 (abToXZ_b, the two 256*256 Luv tables),
-    `t16` is int16 (the 33^3 Luv LUT), and `t64` is int64 (LvToVpl_b, which reaches
-    6.2e13 at L=255). LabCbrtTab_b uses `t32` because its values exceed signed int16;
-    see cvtcolor.cpp.
-    Unused pointers are still passed a live allocation; per-code constexprs mean the dead ones
-    are never dereferenced."""
+    Keep table pointer types distinct. Lab cube roots exceed signed int16,
+    the 33³ Luv table uses int16 and LvToVpl_b needs int64. Unused pointers
+    still require a live allocation but disappear from the specialized path.
+    """
     src, dst = src_ptr, dst_ptr
     sdiv, hdiv, t32, t16 = sdiv_ptr, hdiv_ptr, t32_ptr, t16_ptr
     t64 = t64_ptr.to(tl.pointer_type(tl.int64))
@@ -240,10 +211,8 @@ def _cvtcolor_cpu_kernel(src_ptr, dst_ptr, sdiv_ptr, hdiv_ptr, t32_ptr, t16_ptr,
             b = tl.load(src + sp + BLUE, mask=m, other=0).to(tl.float32)
             g = tl.load(src + sp + 1, mask=m, other=0).to(tl.float32)
             r = tl.load(src + sp + (BLUE ^ 2), mask=m, other=0).to(tl.float32)
-            # No coefficient swap between BGR and RGB order: `b` was loaded through
-            # `sp + BLUE`, so it holds the BLUE channel in both orders and `r` holds red. Swapping
-            # the literals here (as the CPU's own blueIdx does when it swaps pointers instead of
-            # indices) would apply the blue/red permutation twice.
+            # BLUE already selects the channel. Swapping coefficients here
+            # would apply the permutation twice.
             if F32_CPU_SEPARATE4:
                 # Source-channel order matters even without fusion (RGB vs BGR).
                 a = tl.load(src + sp, mask=m, other=0).to(tl.float32)

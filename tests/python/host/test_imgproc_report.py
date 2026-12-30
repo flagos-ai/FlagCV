@@ -1,7 +1,7 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Check timing admission for installed Imgproc reports."""
+"""Check timing admission for build-tree and installed Imgproc reports."""
 
 import json
 import subprocess
@@ -12,8 +12,7 @@ import pytest
 
 from benchmark import imgproc_live
 from benchmark.imgproc_live import cpp_samples, hip_cpp_samples, python_samples
-from benchmark.result import installed_benchmark_details
-from tests.python.common.installed_imgproc import run_installed
+from benchmark.python import test_installed_imgproc_benchmark as imgproc_benchmark
 from workloads.imgproc import benchmark_cases, core_cases, operator_for, timing_map
 
 
@@ -35,7 +34,7 @@ def test_python_candidate_only_and_verify_only():
                event_us={"flagcv": 2}, pairs=[{"flagcv": 2} for _ in range(3)])
     python_samples("case", json.dumps(row), "default", False)
     assert python_samples("case", json.dumps(row), "default", False, samples=3) == row
-    with pytest.raises(ValueError, match="missing installed Python timing samples"):
+    with pytest.raises(ValueError, match="missing Imgproc Python timing samples"):
         python_samples("case", json.dumps(row), "default", False, samples=2)
     row["pairs"][0]["flagcv_window"] = {"raw_us": [2, 0, 3]}
     with pytest.raises(ValueError, match="invalid measured latency"):
@@ -120,6 +119,12 @@ def test_live_timing_overrides_use_shared_protocol(monkeypatch):
     assert received["baseline"] == "none"
 
 
+def test_build_tree_must_match_source(tmp_path):
+    (tmp_path / "CMakeCache.txt").write_text("CMAKE_HOME_DIRECTORY:INTERNAL=/other")
+    with pytest.raises(ValueError, match="another source tree"):
+        imgproc_live.run_live(None, [], "default", None, build_dir=tmp_path)
+
+
 def test_installed_package_requires_a_unique_manifest(tmp_path):
     with pytest.raises(ValueError, match="expected one installed"):
         imgproc_live.installed_package(tmp_path)
@@ -131,23 +136,33 @@ def test_installed_package_requires_a_unique_manifest(tmp_path):
         imgproc_live.installed_package(tmp_path)
 
 
-def test_installed_benchmark_disables_native_comparison(tmp_path, monkeypatch):
+@pytest.mark.parametrize("installed", [False, True])
+def test_imgproc_benchmark_disables_native_comparison(tmp_path, monkeypatch, installed):
     package = tmp_path / "share/flagcv/benchmark/imgproc"
     package.mkdir(parents=True)
     (package / "live-install.json").touch()
-    monkeypatch.setenv("FLAGCV_IMGPROC_PREFIX", str(tmp_path))
+    monkeypatch.setenv("FLAGCV_BUILD_DIR", str(tmp_path))
+    if installed:
+        monkeypatch.setenv("FLAGCV_IMGPROC_PREFIX", str(tmp_path))
+    else:
+        monkeypatch.delenv("FLAGCV_IMGPROC_PREFIX", raising=False)
     options = {
+        "quick": True,
         "benchmark_profile": "default",
         "benchmark_samples": 3,
         "baseline": "none",
     }
     config = SimpleNamespace(
-        getoption=options.get, _evaluation=SimpleNamespace(calls=0)
+        getoption=options.get, _evaluation=SimpleNamespace(calls=0, payload={})
     )
-    request = SimpleNamespace(config=config)
+    request = SimpleNamespace(config=config, node=SimpleNamespace())
+    if not installed:
+        request.getfixturevalue = lambda name: (tmp_path, "amd")
     case = "resize-0000"
 
     def run(command, **kwargs):
+        assert ("--prefix" in command) == installed
+        assert ("--build-dir" in command) != installed
         assert command[command.index("--baseline") + 1] == "none"
         report = dict(
             status="PASS", baseline="none", python_timing_protocol="fixture",
@@ -160,8 +175,12 @@ def test_installed_benchmark_disables_native_comparison(tmp_path, monkeypatch):
         (tmp_path / "imgproc.json").write_text(json.dumps(report))
 
     monkeypatch.setattr(subprocess, "run", run)
-    report = run_installed(request, tmp_path, [case], verify_only=False)
-    row, = installed_benchmark_details("resize", report)[0]["result"]
+    imgproc_benchmark.test_installed_imgproc_benchmark(
+        request, tmp_path, "resize", [case]
+    )
+    assert request.node._candidate_operator == "resize"
+    assert config._evaluation.calls == 1
+    row, = config._evaluation.payload["resize"]["details"][0]["result"]
     assert row["native_status"] == "disabled"
     assert row["formal_status"] == "disabled"
     assert row["formal_source"] is None and row["reference_target"] is None
@@ -224,6 +243,32 @@ def test_single_image_core():
             assert dict(row["data"], mode=1, id=target) == by_id[target]
 
 
+def test_unified_core_coverage():
+    from itertools import combinations
+    from workloads.imgproc import representative_cases
+
+    def pairs(rows):
+        for row in rows:
+            _, w, h, t, *args = row["case_id"].split("-")
+            channels, depth = divmod(int(t), 32)
+            yield from combinations(enumerate([(w, h), channels, depth, *args]), 2)
+
+    for op, defaults in representative_cases().items():
+        core = benchmark_cases(op, level="core", timing=False)
+        full = benchmark_cases(op, timing=False)
+        ids = {row["case_id"] for row in core}
+        assert set(defaults) <= ids <= {row["case_id"] for row in full}
+        if op in ("resize", "warpAffine", "cvtColor"):
+            assert core == benchmark_cases(op, "core", timing=False)
+        elif op in ("warpPerspective", "remap"):
+            assert core == full
+        else:
+            assert set(pairs(core)) == set(pairs(full))
+            if op == "threshold":
+                assert all(r["case_id"] in ids for r in full
+                           if not r["case_id"].endswith("-0"))
+
+
 def test_installed_timing_scope():
     registry = {row["id"]: row for row in core_cases()}
     area, linear = "warp-0333", "warp-0286"
@@ -241,3 +286,20 @@ def test_installed_timing_scope():
     assert {"warp-0337", "warp-0352"} <= all_ids
     assert len(timing_map(registry.values())) == 300
     assert len(set(timing_map(registry.values()).values())) == 296
+
+
+def test_benchmark_table():
+    from benchmark.report import benchmark_table
+
+    row = dict(case_id="resize-0000", config={"fixture": {"depth": "8U"}},
+               latency=0.012, latency_base=0.024, speedup=2.0, native_status="passed")
+    group = {"dtype": "mixed", "result": [row]}
+    payload = {"resize": {"details": [group]}}
+    line = list(benchmark_table(payload))[-1]
+    assert "0.012000" in line and "0.024000" in line and "2.000x" in line
+    assert "uint8" in line and "resize-0000" in line
+    row["native_status"] = "not_equivalent"
+    assert list(benchmark_table(payload))[-1].count("N/A") == 2
+    assert "Speedup" not in "".join(benchmark_table(payload, ["latency"]))
+    assert row["speedup"] == 2.0
+    assert not list(benchmark_table({"benchmarks": []}))

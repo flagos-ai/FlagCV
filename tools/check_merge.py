@@ -79,6 +79,8 @@ def validate(args):
                 )
         pytest = [sys.executable, "-m", "pytest", "-q"]
         if backend:
+            # Prepared Imgproc has its own post-relocation gate below.
+            pytest.extend(["-k", "not test_installed_imgproc"])
             device_tests = sorted((ROOT / "tests" / "python").glob("test_*.py"))
             if not device_tests:
                 raise ValueError("no Python device tests found")

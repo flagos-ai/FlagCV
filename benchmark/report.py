@@ -12,6 +12,50 @@ from benchmark.protocol import check_latency
 from workloads.core import PYTHON_OPERATORS, canonical, case_id, cpp_cases, python_cases
 
 
+METRICS = {
+    "latency_base": "Baseline (ms)",
+    "latency": "FlagCV (ms)",
+    "speedup": "Speedup",
+}
+
+
+def benchmark_table(payload, metrics=None):
+    """Show measured timings and eligible native comparisons."""
+    from workloads.imgproc import input_dtype
+
+    columns = dict.fromkeys(metrics or METRICS)
+    header = " ".join(f"{METRICS[key]:>13}" for key in columns)
+    for op, suite in payload.items():
+        if not isinstance(suite, dict) or not suite.get("details"):
+            continue
+        yield f"\n{op}  |  Python benchmark"
+        yield f"{'Dtype':<8} {'Baseline status':<16} {header}  Shape / case"
+        for group in suite["details"]:
+            for row in group["result"]:
+                fixture = row["config"].get("fixture")
+                if fixture is not None:
+                    dtype = input_dtype(fixture)
+                    label = row["case_id"]
+                    if isinstance(fixture, dict) and "sw" in fixture:
+                        label = f"{fixture['sh']}x{fixture['sw']}  {label}"
+                else:
+                    dtype = group["dtype"].removeprefix("torch.")
+                    shapes = dict.fromkeys(map(tuple, row["shape_detail"].values()))
+                    label = " -> ".join("x".join(map(str, s)) for s in shapes)
+                    label += "  " + row["case_id"]
+                status = row["native_status"]
+                values = []
+                for key in columns:
+                    value = row.get(key)
+                    if value is None or (key != "latency" and status != "passed"):
+                        values.append(f"{'N/A':>13}")
+                    elif key == "speedup":
+                        values.append(f"{value:12.3f}x")
+                    else:
+                        values.append(f"{value:13.6f}")
+                yield f"{dtype:<8} {status:<16} {' '.join(values)}  {label}"
+
+
 def _inventory(actual, expected, label):
     if set(actual) != set(expected):
         missing = sorted(set(expected) - set(actual))
