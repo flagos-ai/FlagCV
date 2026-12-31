@@ -13,39 +13,17 @@
 
 namespace flagcv {
 
-/*
- * Result of lowering one operator call: validated operands plus the kernel's
- * scalar arguments.
- *
- * Lowering checks public semantics only. Block sizes, shared memory and grid
- * extents are platform properties decided by the platform compiler, so adding
- * a platform never touches a lowering file.
- *
- * Why this layer exists at all in an immediate-mode runtime: several entry
- * points share one family (bitwise_and/or/xor/not would be four entries over
- * one family), and keeping validation here rather than in the entry points is
- * what stops them from drifting on what operands they accept.
- */
+// Shared family lowering validates operands on every call. The compiler
+// provider chooses the launch geometry for the selected device.
 struct LoweredOp {
-  /*
-   * One scalar kernel argument. A compile-time param becomes a Triton
-   * constexpr: its value enters the kernel cache key and each new value
-   * compiles a new kernel. A runtime param is passed at launch: only its type
-   * enters the key, so new values (image sizes, strides) reuse the kernel.
-   * Keep compile-time params to small closed sets such as modes and channel
-   * counts.
-   */
+  // Constexpr values specialize the cache key. Runtime values share a
+  // variant when their types and any divisibility hints match.
   struct Param {
     const char* name;
     std::int64_t value = 0;
     bool compile_time = false;
-    /*
-     * Runtime params only: also specialise on value % 16 == 0, the way
-     * Triton's JIT does. Worth it where the compiler needs that fact to
-     * vectorise: strides (row starts provably aligned) and the extent that
-     * bounds the vectorised axis (the mask is then constant over 16-element
-     * groups). Not for other extents, where it only doubles the variants.
-     */
+    // Specialize on divisibility by 16 only for strides or extents that
+    // affect vectorization.
     bool divisibility_hint = false;
     float fp32_value = 0;
     bool is_fp32 = false;
@@ -82,14 +60,6 @@ struct LoweredOp {
     params.push_back(Param{name, value, true, false});
   }
 };
-
-/*
- * One lowering function per operator family, defined in
- * src/lowering/<family>.cpp and declared here.
- *
- * There is no central dispatch: an entry point knows its own family and calls
- * its lowering directly.
- */
 
 enum class PointwiseMode {
   kAdd, kSubtract, kMultiply, kAnd, kNot, kOr = 5, kXor = 6, kMax = 7

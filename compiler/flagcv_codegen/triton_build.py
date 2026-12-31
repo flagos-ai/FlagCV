@@ -103,10 +103,7 @@ def load_jit_function(source, function):
 
 
 def _check_arguments(fn, request, tuning):
-    """The kernel's argument list must be exactly: one pointer per image, the
-    lowered params in order, then the provider's tuning constexprs. Checking
-    names here turns lowering/kernel drift into a clear error instead of a
-    mis-bound launch."""
+    """Check pointer and parameter order, then match trailing tuning names."""
     expected = [image["name"] + "_ptr" for image in request["images"]]
     expected += [param["name"] for param in request["params"]]
     names = list(fn.arg_names)

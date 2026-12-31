@@ -14,8 +14,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from helpers.benchmark_protocol import MEASUREMENT_MS, PROFILES, measure_event_ms  # noqa: E402
-from helpers.border_threshold import (  # noqa: E402
+from benchmark.protocol import MEASUREMENT_MS, PROFILES, measure_event_ms  # noqa: E402
+from tests.python.common.border_threshold import (  # noqa: E402
     BORDERS,
     THRESHOLDS,
     border_call,

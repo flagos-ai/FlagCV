@@ -33,12 +33,13 @@ add_custom_target(flagcv_imgproc_workloads DEPENDS ${imgproc_fixtures})
 set(runners "${CMAKE_INSTALL_LIBEXECDIR}/flagcv")
 file(RELATIVE_PATH runtime_from_runner "${CMAKE_INSTALL_FULL_LIBEXECDIR}/flagcv"
      "${CMAKE_INSTALL_FULL_LIBDIR}")
+add_custom_target(flagcv_imgproc_live DEPENDS flagcv_${live_backend})
 foreach(name IN ITEMS first geometry arithmetic_filters batch)
   add_executable(flagcv_imgproc_${name} ${name}.cpp)
   target_compile_features(flagcv_imgproc_${name} PRIVATE cxx_std_17)
   add_dependencies(flagcv_imgproc_${name} flagcv_imgproc_workloads)
   target_include_directories(flagcv_imgproc_${name} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
-                             "${PROJECT_SOURCE_DIR}/tests/cpp"
+                             "${PROJECT_SOURCE_DIR}/tests/cpp/common"
                              "${FLAGCV_VALIDATION_HEADERS}")
   target_link_libraries(flagcv_imgproc_${name} PRIVATE flagcv opencv_core opencv_imgproc
                         ${live_libraries})
@@ -48,6 +49,7 @@ foreach(name IN ITEMS first geometry arithmetic_filters batch)
                                FLAGCV_TEST_HIP=1 FLAGCV_TEST_VENDOR="${live_backend}")
   endif()
   set_target_properties(flagcv_imgproc_${name} PROPERTIES INSTALL_RPATH "$ORIGIN/${runtime_from_runner}")
+  add_dependencies(flagcv_imgproc_live flagcv_imgproc_${name})
   install(TARGETS flagcv_imgproc_${name} RUNTIME DESTINATION "${runners}")
 endforeach()
 
@@ -58,6 +60,7 @@ foreach(name IN ITEMS first spatial)
   target_link_libraries(flagcv_imgproc_${name}_bridge PRIVATE flagcv ${CMAKE_DL_LIBS})
   target_compile_definitions(flagcv_imgproc_${name}_bridge PRIVATE FLAGCV_LIVE_BACKEND="${live_backend}")
   set_target_properties(flagcv_imgproc_${name}_bridge PROPERTIES INSTALL_RPATH "$ORIGIN/${runtime_from_runner}")
+  add_dependencies(flagcv_imgproc_live flagcv_imgproc_${name}_bridge)
   install(TARGETS flagcv_imgproc_${name}_bridge LIBRARY DESTINATION "${runners}")
 endforeach()
 
@@ -78,6 +81,15 @@ install(FILES first.py geometry.py arithmetic_filters.py batch.py live_support.p
         DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/benchmark/imgproc")
 install(FILES "${imgproc_manifest}" RENAME cases.json
         DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/benchmark/imgproc")
-install(FILES "${PROJECT_SOURCE_DIR}/helpers/projective.py"
-              "${PROJECT_SOURCE_DIR}/helpers/border_threshold.py"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/helpers")
+# Preserve the import paths used by the source checkout in the relocated package.
+foreach(file IN ITEMS
+    benchmark/__init__.py benchmark/protocol.py benchmark/imgproc_live.py
+    reference/tolerance.json
+    tests/__init__.py tests/python/__init__.py tests/python/common/__init__.py
+    tests/python/common/projective.py tests/python/common/border_threshold.py
+    tests/python/common/tolerance.py
+    workloads/__init__.py workloads/imgproc.py workloads/projective.py)
+  get_filename_component(directory "${file}" DIRECTORY)
+  install(FILES "${PROJECT_SOURCE_DIR}/${file}"
+          DESTINATION "${CMAKE_INSTALL_DATADIR}/flagcv/${directory}")
+endforeach()

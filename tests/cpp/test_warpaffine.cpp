@@ -10,7 +10,7 @@
 #include <iostream>
 #include <limits>
 
-#include "cuda_image.hpp"
+#include "common/cuda_image.hpp"
 
 namespace {
 using flagcv::AffineMatrix;

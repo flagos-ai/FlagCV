@@ -1,41 +1,49 @@
 # FlagCV
 
-## About
+FlagCV is a [FlagOS](https://flagos.io/) computer vision library with a C++ API
+and Triton kernels compiled by [FlagTree](https://github.com/flagos-ai/flagtree).
+The runtime loads a backend plugin for the selected device.
 
-FlagCV is part of [FlagOS](https://flagos.io/), a fully open-source system software stack designed to unify the model–system–chip layers and foster an open and collaborative ecosystem.
+[Operators and hardware](docs/operators.md) · [C++ API](docs/cpp-operators.md) ·
+[Testing](docs/testing.md) · [Benchmarks](docs/benchmark.md)
 
-FlagCV is a high-performance, cross-platform computer vision operator library implemented in [Triton](https://github.com/triton-lang/triton). It provides optimized implementations of common computer vision operators through unified C++ APIs.
+## Quick start
 
-Built on [FlagTree](https://github.com/flagos-ai/flagtree), FlagCV provides common kernels and hardware-specific optimizations across diverse hardware platforms.
+```sh
+git clone https://github.com/flagos-ai/FlagCV.git
+cd FlagCV
+```
 
-## Quick Start
+Use Linux, Python 3.10+, CMake 3.23+ and a C++17 compiler.
+Follow the [device setup](docs/testing.md#device-tests) for your SDK, FlagTree,
+PyTorch and OpenCV. Run commands from the repository root.
 
-### Requirements
+### Python
 
-- Linux
-- CMake 3.23+ and a C++17 compiler
-- Python 3.10+ with the corresponding FlagTree distribution
-- SDK and toolchain for the selected hardware backend
+All 21 operators run without installing FlagCV. The 12 Core and extended
+operators run directly from source. The nine Prepared Imgproc operators
+build their C++ dependencies on first use.
 
-FlagCV compiles Triton kernels at runtime and accesses hardware through pluggable backends. The core library is independent of vendor-specific SDKs.
+Check one case per operator without timing. Each command should report
+`21 passed` on a supported device.
 
-### Hardware Backends
+```sh
+python -m pytest tests --quick
+python -m pytest benchmark --quick --preflight-only
+```
 
-| `FLAGCV_BACKENDS` entry | Runtime API |
-|---|---|
-| `nvidia` | CUDA driver API |
-| `amd` | ROCm HIP runtime |
-| `hygon` | DTK HIP runtime |
-| `iluvatar` | CUDA-compatible driver API (CoreX) |
-| `mthreads` | MThreads MUSA runtime |
-| `thead` | T-Head PPU driver API |
+Use `-m` to select an operator. Benchmarks default to the full inventory
+(`--level comprehensive`). Use `--level core` for [curated workloads](docs/benchmark.md#selecting-workloads).
 
-See [Supported Operators and Hardware](docs/operators.md) for validated devices and preview backends.
-See the [Testing Guide](docs/testing.md#device-tests) for backend setup and device tests, and [Performance Benchmarking](docs/benchmark.md) for benchmarks and baseline collection.
+```sh
+python -m pytest tests -m resize
+python -m pytest benchmark -m resize --level core
+```
 
-## Build and Test
+### C++ build and host tests
 
-Select the backend through `FLAGCV_BACKENDS`:
+This example selects NVIDIA. See [device tests](docs/testing.md#build-and-run)
+for backend-specific test options.
 
 ```sh
 cmake -S . -B build \
@@ -44,20 +52,18 @@ cmake -S . -B build \
   -DFLAGCV_BUILD_TESTS=ON
 
 cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -L host --no-tests=error --output-on-failure
 ```
 
-Install FlagCV:
+### Use from C++
+
+Install to a prefix accessible to your project.
 
 ```sh
 cmake --install build --prefix /opt/flagcv
 ```
 
-This example runs the default test suite. See [Testing](docs/testing.md) for the host-only workflow, device tests, and benchmark instructions.
-
-### Use from C++
-
-FlagCV C++ APIs support explicit device selection and optional native streams.
+Create the following files in a separate directory.
 
 `CMakeLists.txt`:
 
@@ -107,8 +113,6 @@ int main() {
 }
 ```
 
-Build and run:
-
 ```sh
 cmake -B build -DCMAKE_PREFIX_PATH=/opt/flagcv
 cmake --build build
@@ -121,16 +125,7 @@ Expected output:
 4 3 2 1 8 7 6 5
 ```
 
-For explicit device and stream management, use a `Handle`:
-
-```cpp
-flagcv::Handle handle("nvidia", 0);
-flagcv::flip(handle, in, out, 1, stream);
-```
-
-Both interfaces share the same runtime and kernel implementation. Compiled kernels are cached for subsequent execution.
-
-See [C++ Operator Interfaces](docs/cpp-operators.md) for more information.
+For explicit device and stream management, see [Handle and convenience calls](docs/cpp-operators.md#explicit-and-convenience-calls).
 
 ## Environment Variables
 
@@ -138,26 +133,19 @@ See [C++ Operator Interfaces](docs/cpp-operators.md) for more information.
 |---|---|---|
 | `FLAGCV_PYTHON` | `python3` | Python interpreter for kernel compilation |
 | `FLAGCV_CACHE_DIR` | `~/.cache/flagcv` | Compiled kernel cache |
-| `FLAGCV_DATA_DIR` | Install prefix or source tree | Kernel and compiler resources |
-| `FLAGCV_PLUGIN_DIR` | Install prefix or build tree | Backend plugins |
+| `FLAGCV_DATA_DIR` | Installed data directory or source root | Kernel and compiler resources |
+| `FLAGCV_PLUGIN_DIR` | Installed or build-tree plugin directory | Backend plugins |
 | `FLAGCV_COMPILER_TIMEOUT_MS` | `120000` | Compiler request timeout in milliseconds |
 
-## Documentation
+See the [testing guide](docs/testing.md#run-without-installing-flagcv) for pytest build and installation overrides.
 
-Refer to the following documentation for more information on using and developing FlagCV:
+## Development
 
-- [Architecture](docs/architecture.md) — Runtime design, kernel compilation, and multi-backend support.
-- [Supported Operators and Hardware](docs/operators.md) — Operator capabilities and backend status.
-- [Operator Development](docs/operator-development.md) — Adding and optimizing operators.
-- [Testing](docs/testing.md) — Correctness testing and backend validation.
-- [Benchmarking](docs/benchmark.md) — Performance testing and comparison methods.
-
-## Contribution
-
-Contributions to FlagCV are welcome. Please refer to the [Contribution Guide](CONTRIBUTING.md) for development guidelines.
-
-Please file an issue for feature requests or bug reports.
+- [Architecture](docs/architecture.md)
+- [Operator development](docs/operator-development.md)
+- [Contributing](CONTRIBUTING.md)
+- [Report an issue](https://github.com/flagos-ai/FlagCV/issues)
 
 ## License
 
-FlagCV is licensed under the [Apache License (Version 2.0)](LICENSE).
+[Apache License 2.0](LICENSE)

@@ -55,6 +55,7 @@ void exercise(const std::filesystem::path& directory) {
     {
       flagcv::Handle first("testfixture", 0);
       add(first, 16);  // cold path
+      add(first, 16);  // repeat the launch without recompiling or reloading
       add(first, 32);  // same specialization, distinct grid
       add(first, 17);  // divisibility changes specialization
       add(survivor, 16);
@@ -75,6 +76,7 @@ void exercise(const std::filesystem::path& directory) {
   if (unload != events.end() && unload != events.begin() && *(unload - 1) == "unload 1 " + not_symbol)
     std::iter_swap(unload, unload - 1);
   check_trace(events, {"create 1", "create 0", "load 0 platform_add",
+                       "launch 0 platform_add 1 custom",
                        "launch 0 platform_add 1 custom", "launch 0 platform_add 2 custom",
                        "load 0 platform_add", "launch 0 platform_add 2 custom",
                        "load 1 platform_add", "launch 1 platform_add 1 custom",

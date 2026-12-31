@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "cuda_image.hpp"
+#include "common/cuda_image.hpp"
 
 #ifndef FLAGCV_TEST_VENDOR
 #define FLAGCV_TEST_VENDOR "nvidia"

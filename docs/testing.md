@@ -1,82 +1,126 @@
 # Testing Guide
 
-## Requirements
-
-Run the commands from the FlagCV checkout with CMake 3.23 or later and a C++17
-compiler. Python tests require Python 3.10 or later, pytest, PyTorch and OpenCV
-with an importable `cv2` module. Host tests use CPU PyTorch and OpenCV. Device
-tests use PyTorch and FlagTree for the selected backend, the vendor SDK and
-a compatible driver. C++ device tests also need OpenCV 5 with the `core` module.
-Set `OpenCV_DIR` to the directory containing `OpenCVConfig.cmake`.
+Run from the checkout on Linux. Use Python 3.10+, pytest, PyTorch and OpenCV
+(`cv2`). C++ builds need CMake 3.23+ and a C++17 compiler.
 
 ## Host Tests
 
-The Host profile builds the library without a vendor SDK, runs C++ and Python
-tests, and checks integration with the installed package. Give `--output` a new
-directory for the logs, test XML and summary.
+The host profile uses CPU PyTorch and OpenCV. It builds without a vendor
+SDK, runs C++ and Python tests and checks the relocated installation.
+Choose a new output directory. For Python alone, use the second command.
 
 ```bash
 python tools/check_merge.py --profile host --output /tmp/flagcv-host
+python -m pytest tests/python/host
 ```
-
-For a focused Python Host test, use `python -m pytest tests/core`. To configure a
-library-only build without a backend, set `FLAGCV_BACKENDS` to an empty value
-and set `FLAGCV_BUILD_TESTS=OFF` and `FLAGCV_BUILD_BENCHMARKS=OFF`.
 
 ## Device Tests
 
-Choose one of the [validated backends](operators.md#hardware-support) and its
-toolchain below.
-Use separate build directories and caches for different backends.
+Activate the matching PyTorch, SDK and driver environment. Select one
+visible GPU (`cuda:0` in Python). Use separate build directories per backend.
 
-| Backend | SDK setup | CMake test option | CTest label |
+| `BACKEND` | Device | SDK | FlagTree |
 | --- | --- | --- | --- |
-| `nvidia` | CUDA Toolkit and a compatible NVIDIA driver | `FLAGCV_TEST_NVIDIA` | `nvidia` |
-| `amd` | ROCm. Set `HIP_CMAKE_DIR` to the ROCm HIP CMake package directory. | `FLAGCV_TEST_AMD` | `amd` |
-| `hygon` | DTK. Set `HIP_CMAKE_DIR` to the DTK HIP CMake package directory. | `FLAGCV_TEST_HYGON` | `hygon` |
+| `nvidia` | H100, H20 (SM90) | CUDA 12.8.93 | `0.7.1.dev20261125` |
+| `amd` | W7900D (`gfx1100`, wave32) | ROCm 7.2.4 | `0.7.0+amd3.6` |
+| `hygon` | BW1000 (`gfx936`, wave64) | DTK 26.04 | `0.7.0+hcu3.6` |
+| `hygon` | BW1101 (`gfx938`, wave64) | DTK 26.10 | `0.7.1a1+hcu3.6` |
+
+C++ device tests and Prepared Imgproc need OpenCV 5 with `core` and `imgproc`.
+Export `OpenCV_DIR` pointing to the directory containing `OpenCVConfig.cmake`.
+For Prepared Imgproc, use the same libraries for Python and C++. The OpenCV
+4 wheel in the Python `test` extra is for host tests.
+
+After activating the vendor environment, set these paths once. Replace
+the OpenCV path and device index with your installation and available GPU.
+
+```bash
+export FLAGCV_PYTHON="$(command -v python)"
+export OpenCV_DIR=/path/to/opencv/lib/cmake/opencv5
+GPU=0
+```
 
 ### NVIDIA environment
 
-The validated H100 and H20 (SM90) setup uses CUDA Toolkit 12.8.93. The NVIDIA
-provider requires the exact `flagtree-nvidia` release shown below and its
-bundled Triton 3.6.0. Install the wheel in a separate directory and make it
-visible to the compiler process.
+Set `BACKEND=nvidia`. For Prepared Imgproc, set `CUDA_VISIBLE_DEVICES` to
+one full GPU UUID from `nvidia-smi`. OpenCV also needs `cudawarping`,
+`cudaimgproc`, `cudaarithm` and `cudafilters`, even with `--baseline none`.
+The provider requires the pinned wheel below and its bundled Triton 3.6.0.
 
 ```bash
+export BACKEND=nvidia GEMS_VENDOR=nvidia
+export CUDA_VISIBLE_DEVICES="$(nvidia-smi -i "$GPU" --query-gpu=uuid --format=csv,noheader)"
 FLAGTREE_VERSION=0.7.1.dev20261125
 python -m pip install --no-deps --target /opt/flagcv-flagtree \
   --index-url https://resource.flagos.net/repository/flagos-pypi-daily/simple/ \
   "flagtree-nvidia==$FLAGTREE_VERSION"
 export PYTHONPATH="/opt/flagcv-flagtree:${PYTHONPATH:-}"
-export FLAGCV_PYTHON="$(command -v python)"
 "$FLAGCV_PYTHON" -c 'import importlib.metadata as m, triton; print(m.version("flagtree-nvidia"), triton.__version__, triton.__file__)'
 ```
 
-Check that the output shows the pinned wheel, Triton 3.6.0 and a module path
-under the wheel's install directory. Use `CUDA_VISIBLE_DEVICES` to select the
-test device, for example by GPU UUID.
-
 ### AMD and Hygon environments
 
-Activate the ROCm or DTK environment and its compatible FlagTree installation.
-Use the versions validated for your device.
+Choose the matching SDK. PyTorch, the C++ runner and plugin must load
+the same HIP runtime. Adjust the SDK root for nonstandard installations.
 
-| Device | SDK | FlagTree |
-| --- | --- | --- |
-| W7900D (`gfx1100`, wave32) | ROCm 7.2.4 | `0.7.0+amd3.6` |
-| BW1000 (`gfx936`, wave64) | DTK 26.04 | `0.7.0+hcu3.6` |
-| BW1101 (`gfx938`, wave64) | DTK 26.10 | `0.7.1a1+hcu3.6` |
+```bash
+# AMD W7900D
+export BACKEND=amd GEMS_VENDOR=amd HIP_VISIBLE_DEVICES="$GPU"
+export HIP_CMAKE_DIR=/opt/rocm/lib/cmake/hip
+```
 
-Both backends use their SDK's `hip::host` CMake target and a Triton target in
-`hip:<architecture>:<wave-width>` form. Use `amd` or `hygon` when constructing
-a `Handle` or setting `GEMS_VENDOR`. Select the device with
-the SDK's device visibility settings, for example `HIP_VISIBLE_DEVICES`.
+```bash
+# Hygon BW1000 or BW1101
+export BACKEND=hygon GEMS_VENDOR=hygon HIP_VISIBLE_DEVICES="$GPU"
+export HIP_CMAKE_DIR=/opt/dtk/lib/cmake/hip
+```
+
+### Run without installing FlagCV
+
+Pytest uses the in-tree implementation by default. Existing scripts may
+pass `--builtin`. Use `-m` with a public operator name. The last command
+includes unmarked device regressions.
+
+```bash
+python -m pytest tests -m resize --quick
+python -m pytest tests -m add --first-parameter-only
+python -m pytest tests/python/test_*.py
+```
+
+| Correctness selection | Coverage |
+| --- | --- |
+| `--quick` | One case per marked operator. When operator tests are present, unmarked regressions are excluded. |
+| `--first-parameter-only` | First parameter set per test function and operator. |
+| No level | Standard device tests and 12 representative Prepared Imgproc cases. |
+| `--level core` | Standard device tests and 479 curated Prepared Imgproc cases, including Imgproc Core 300. |
+| `--level comprehensive` | Standard device tests and all Prepared Imgproc fixtures. |
+| `--imgproc-suite core` | Compatibility selector for the 300 single-image API cases for `resize`, `warpAffine` and `cvtColor`. |
+
+Pytest groups Prepared Imgproc cases by operator. For example, the following
+commands select 300 API cases but report three pytest items.
+
+```bash
+python -m pytest tests --level core -m "resize or warpAffine or cvtColor"
+# Expected: 3 passed
+```
+
+See [benchmark selection](benchmark.md#selecting-workloads) for timing cases.
+Core and extended operators use Python directly. For Prepared Imgproc,
+pytest uses the first applicable setting.
+
+| Setting | Prepared Imgproc execution |
+| --- | --- |
+| `FLAGCV_IMGPROC_PREFIX` | Use the [relocated installation](benchmark.md#optest-evaluation-of-installed-imgproc). HIP also requires `FLAGCV_IMGPROC_DEVICE_UUID`. |
+| `FLAGCV_BUILD_DIR` | Reuse a build from this checkout. Rebuild it after source changes. |
+| Neither set | Build `flagcv_imgproc_live` on first use under `.pytest_cache/d/imgproc/<backend>`. Later sessions build incrementally. |
+
+Collection and `--list-cases` require no build. For archives without Git
+metadata, supply the original Git tree ID as `FLAGCV_BENCHMARK_SOURCE_ID`
+in the environment for pytest or as a CMake cache variable for manual builds.
 
 ### Build and run
 
-Set `BACKEND` to a backend key in the table. The example defaults to NVIDIA.
-For AMD or Hygon, set `HIP_CMAKE_DIR` as described above. The selected GPU is
-visible to Python as `cuda:0` in these environments.
+Use Bash with `BACKEND` set above. CTest runs in the build directory.
 
 ```bash
 BACKEND=${BACKEND:-nvidia}
@@ -94,26 +138,35 @@ cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$BUILD_DIR" --parallel
 ctest --test-dir "$BUILD_DIR" -L host --no-tests=error --output-on-failure
 ctest --test-dir "$BUILD_DIR" -L "$BACKEND" --no-tests=error --output-on-failure
-GEMS_VENDOR="$BACKEND" python -m pytest -q tests/test_*.py --builtin --device cuda:0
 ```
 
-To test a single operator, replace `tests/test_*.py` with its module, such as
-`tests/test_add.py`. See [Operator Development](operator-development.md#python-evaluation)
-for implementation overrides, independent references and profiling.
+To reuse this build for Prepared Imgproc, enable the live runners.
 
-For operator changes, cover the affected depths and channels, pitched images,
-ROI, masks, in-place calls, input protection and guard bytes as applicable.
-Runtime and backend changes should also cover the affected compilation, cache,
-dispatch, stream and resource-lifetime paths. For device-binding changes on a
-multi-GPU system, check SDK device restoration and `setDevice()` switching.
+```bash
+cmake -S . -B "$BUILD_DIR" -DFLAGCV_BUILD_BENCHMARKS=ON \
+  -DFLAGCV_BENCHMARK_IMGPROC_BACKEND="$BACKEND"
+cmake --build "$BUILD_DIR" --target flagcv_imgproc_live --parallel
+export FLAGCV_BUILD_DIR="$BUILD_DIR"
+python -m pytest tests -m resize --quick
+```
+
+### Repeated execution
+
+```bash
+ctest --test-dir "$BUILD_DIR" -R 'runtime|execution_cache' --output-on-failure
+python -m pytest tests/python/test_execution_cache.py --device cuda:0
+```
+
+Check reuse across calls and streams. Pixel values may change. Prepare a
+new binding when storage, layout or parameters change. Check that rejected
+workspace leaves the next valid call usable. For device selection changes,
+verify SDK device restoration and `setDevice()` switching on multiple GPUs.
 
 ## Numerical Accuracy
 
-Correctness tests and benchmark preflight checks use OpenCV CPU by default.
-Python uses the `cv2` reference and C++ uses the corresponding `cv::Mat`
-operation. Record the OpenCV version, build and CPU dispatch settings with
-the evidence. The [shared tolerance file](../helpers/tolerance.json) supplies
-the same floating-point thresholds to Python and C++.
+Use OpenCV CPU as the default reference and select the rule by **output**
+dtype and operation. Record the OpenCV version, build and CPU dispatch settings.
+Python and C++ share [tolerances](../reference/tolerance.json).
 
 | Rule | Scope |
 | --- | --- |
@@ -122,71 +175,40 @@ the same floating-point thresholds to Python and C++.
 | Elementwise floating-point bound | `abs(actual - reference) <= epsilon * max(1, abs(reference))`. Use `1e-4` for FP16 and FP32, and `4e-12` for FP64. NaNs must occur at the same positions and infinities must have matching signs. |
 | Structured equivalence | `findContours` checks the vertices and hierarchy after normalization. |
 
-Choose the rule using the **output** dtype and the operation's semantics.
-FP32 blob output uses the floating-point bound even for integer inputs. The
-bound applies to each element. Tests independently verify border selection,
-sampling coordinates, rounding, saturation and mask behavior.
-
-Directed add, subtract and multiply fixtures retain the FP32 relative bound
-of `1e-5` with zero absolute tolerance. They exercise cancellation, near-zero
-results and non-unit C++ multiply scales. Other directed checks cover resize
-interpolation, the affine cubic fringe and large-magnitude color conversion.
-A one-LSB integer or one-ULP floating-point exception requires a documented,
-reproducible rounding difference tied to the operator and input domain. The
-common rules currently apply without either exception.
+For transparent cubic sampling, match computed NaN positions and preserve
+untouched pixels bit for bit, including signed zero. Directed FP32 add,
+subtract and multiply regressions use relative tolerance `1e-5` with zero
+absolute tolerance. Any one-LSB or one-ULP exception needs a documented,
+reproducible rounding difference specific to the operator and input domain.
 
 ### UINT16 multiplication
 
-16U multiplication saturates at 65535. The unit-scale `1×1 U16C1` test uses a
-mathematical reference that widens both operands to 32-bit unsigned integers and
-checks for exactly `min(a * b, 65535)`. Other validated extents use the OpenCV CPU
-reference with optimizations disabled. See `multiply_u16_saturation` in the
-[C++ device tests](../tests/cpp/test_gpu.cpp).
+For unit-scale `1×1 U16C1`, widen to unsigned 32-bit integers and check
+`min(a * b, 65535)` exactly. Other validated extents use OpenCV CPU with
+optimizations disabled. See [multiply_u16_saturation](../tests/cpp/test_gpu.cpp).
 
 ### Prepared Imgproc references
 
-The device profile includes resize, warpaffine, cvtcolor, projective,
-border_threshold and spatial_filters targets. Projective covers both
-warpPerspective and remap. Border/threshold and spatial tests each cover
-both operators in the family.
+Use OpenCV 5.0.0 built with `-DCPU_BASELINE=SSE3 -DCPU_DISPATCH= -DWITH_IPP=OFF`
+for directed geometry and filter tests. CPU dispatch can affect sampling ties
+and accumulation order. Configure `-DFLAGCV_TEST_COMPREHENSIVE=ON` or pass
+`--comprehensive` to `tools/check_merge.py` for the full C++ projective matrix.
 
-Core Python geometry tests use 48 regular cases covering the interpolation
-and border pairs in both operators, plus directed regressions. CTest uses
-the C++ projective smoke matrix and keeps the public API contract checks.
-For Comprehensive validation, configure with
-`-DFLAGCV_TEST_COMPREHENSIVE=ON` or pass `--comprehensive` to
-`tools/check_merge.py` to run the full C++ projective matrix. Use the
-[benchmark diagnostics](benchmark.md#prepared-imgproc) when compiler or
-profiler evidence is needed.
-
-Use OpenCV 5.0.0 with an SSE3 baseline, empty CPU_DISPATCH and IPP disabled
-for the directed geometry and filter oracles. Different CPU dispatch paths
-can change sampling ties and accumulation order.
-
-The directed color conversion fixtures check an additional bound based on
-the largest absolute input component and the reference output. Geometry
-fixtures exercise CPU sampling coordinates and borders separately from
-floating-point accuracy.
-
-The integer half-weight `filter2D` fixtures use an independent ties-to-even
-reference for 8U at 13×13 and 17×17 and 16U at 9×9 and 11×11. They exercise
-exact half-integer ties that may fall on either side of a rounding boundary
-in OpenCV's DFT route. Separate directed tests cover large coefficients,
-cancellation and saturation. Six 9×9 and 13×13 cases use general floating
-coefficients and compare directly with OpenCV CPU. The randomized test uses an independent exact
-binary64 sum with power-of-two fractions for 9×9 and 13×13 kernels, covering
-all 13 supported depth pairs, C1–C4, packed and pitched views, and extreme
-integer inputs. See [Spatial Filters](spatial-filters.md) for the support scope.
+- Check sampling coordinates and borders independently of floating-point error.
+  Directed color cases also bound error by the largest input magnitude and reference output.
+- Integer `GaussianBlur` uses 8 or 16 fractional bits for 8U or 16U input
+  and rounds half up after both axes.
+- Integer `filter2D` rounds ties to even and saturates. OpenCV's DFT can
+  shift exact ties. The [filter tests](../tests/cpp/test_spatial_filters.cpp)
+  use independent half-weight references and exact binary64 sums of
+  power-of-two terms across [supported depths](operators.md#filtering).
 
 ## Installation and Integration Testing
 
-Use the selected device profile to check installation alongside the C++ and
-Python device tests. It installs the library, relocates the installation,
-builds the [standalone consumer](../tests/consumer) against the relocated package
-with `find_package(FlagCV CONFIG REQUIRED)`, and checks that the runtime comes
-from the new prefix. It exercises the explicit and convenience C++ APIs on
-the selected backend. The NVIDIA profile also builds the [OpenCV CUDA bridge](benchmark.md#opencv-cuda-bridge)
-and needs OpenCV `cudaarithm`. Use a new output directory for each run.
+The device profile runs device tests and benchmarks, relocates the installation
+and checks the [standalone consumer](../tests/consumer) against that prefix.
+NVIDIA also builds the [CUDA bridge](benchmark.md#opencv-cuda-bridge).
+Use a new output directory for each run.
 
 ```bash
 profile_args=()
@@ -197,10 +219,7 @@ python tools/check_merge.py --profile "$BACKEND" --opencv-dir "$OpenCV_DIR" \
   --output "/tmp/flagcv-$BACKEND" "${profile_args[@]}"
 ```
 
-Add `--prepared-imgproc` to include the
-[installed Imgproc benchmark](benchmark.md#prepared-imgproc). For HIP, pass
-the selected GPU's physical UUID with `--device-uuid`.
-
-For changes to installed compiler dependencies, check recompilation after
-modifying the shared dependency in the relocated package and restarting the
-consumer. Include the tested device, toolchain and commit with the PR results.
+Add `--prepared-imgproc` to validate and time the representative cases after
+relocation. HIP also requires `--device-uuid` with the physical GPU UUID.
+For compiler dependency changes, verify recompilation after modifying the
+installed dependency and restarting the consumer.

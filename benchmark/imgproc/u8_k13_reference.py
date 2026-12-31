@@ -78,16 +78,23 @@ def ordered_k13_reference(image, weights, *, delta, border, anchor=(-1, -1)):
     diagnostics = []
     for y, x in np.argwhere(expected != cpu):
         a, b = int(expected[y, x]), int(cpu[y, x])
-        sequential, transformed = Fraction(float(ordered[y, x])), Fraction(float(dft[y, x]))
+        sequential, transformed = Fraction(float(ordered[y, x])), Fraction(
+            float(dft[y, x])
+        )
         term_values = [int(pad[y + j, x + i]) * weight for j, i, weight in active]
         exact = Fraction(1, 8) + sum(term_values)
         weighted_abs = Fraction(1, 8) + sum(abs(term) for term in term_values)
         midpoint = Fraction(a + b, 2)
-        if (abs(a - b) != 1 or not 1 <= min(a, b) <= max(a, b) <= 254
-                or weighted_abs > 64 * max(1, abs(exact))
-                or not min(sequential, transformed) <= midpoint <= max(sequential, transformed)
-                or max(abs(sequential - exact), abs(transformed - exact)) > budget
-                or abs(sequential - transformed) > budget):
+        if (
+            abs(a - b) != 1
+            or not 1 <= min(a, b) <= max(a, b) <= 254
+            or weighted_abs > 64 * max(1, abs(exact))
+            or not min(sequential, transformed)
+            <= midpoint
+            <= max(sequential, transformed)
+            or max(abs(sequential - exact), abs(transformed - exact)) > budget
+            or abs(sequential - transformed) > budget
+        ):
             raise ValueError(f"unqualified K13 CPU difference at ({y},{x})")
         diagnostics.append(dict(y=int(y), x=int(x), cpu=b, expected=a, exact=str(exact),
                                 ordered=str(sequential), dft=str(transformed)))

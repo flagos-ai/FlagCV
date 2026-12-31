@@ -7,7 +7,6 @@ import subprocess
 from contextlib import nullcontext
 from dataclasses import dataclass
 
-# Same vendor/device names used by FlagGems runtime backend metadata.
 VENDORS = {
     "nvidia": ("cuda", "nvidia-smi"),
     "amd": ("cuda", "rocm-smi"),

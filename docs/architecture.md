@@ -1,10 +1,7 @@
 # FlagCV Architecture
 
-FlagCV exposes C++ APIs and uses caller-managed image buffers.
-Most calls enqueue work on a caller-owned native stream. A fixed threshold
-dry-run evaluates its host return value without enqueuing work. The
-`thresholdAutoHost` overload waits for the stream and reads the selected
-threshold back. The runtime invokes compilation on a cache miss.
+The C++ library delegates compilation to a Python process and device access
+to a backend plugin. It links neither Python nor a vendor SDK.
 
 ## Layers
 
@@ -19,10 +16,6 @@ src/runtime            cache lookup, compile on miss, launch
       |-- compiler/             out-of-process Triton compiler (Python)
       `-- backends/<platform>/  dlopen'd plugin: context, module load, launch
 ```
-
-Each arrow is one-way. The core library links no vendor SDK and no Python; it
-reaches the toolchain only by talking to the external compiler process, and
-reaches the device only through a backend plugin.
 
 ## Kernel resolution
 
@@ -51,113 +44,83 @@ flagcv::flip(handle, src, dst, code)
     plugin.launch(grid, args, stream)  no compiling, no synchronizing
 ```
 
-The compiler process is started on the first cache miss and serves every
-`Handle` in the host process, so the Python and Triton import is paid once
-per process rather than per compile. It never initialises a device: the
-plugin reports the compile target (`cuda:90:32`), so the compiler imports no
-framework and needs no GPU. The protocol is one JSON object per line; it is
-documented in `compiler/flagcv_codegen/main.py`.
+The first cache miss starts a compiler shared by all Handles in the process.
+The plugin supplies the target, so compilation needs no device context.
+[Compiler requests](../compiler/flagcv_codegen/main.py) and responses use one
+JSON object per line. The compiler verifies the launch argument layout.
 
-The runtime launches compiled Triton kernels using the argument layout verified
-by the compiler. Supported kernels require no additional scratch buffers.
+`FLAGCV_COMPILER_TIMEOUT_MS` bounds each exchange. On timeout the runtime
+closes the connection, terminates the compiler process group and attempts
+bounded reaping. A later request can restart the compiler after reaping.
 
-Each compiler exchange uses a monotonic deadline for writing and reading.
-`FLAGCV_COMPILER_TIMEOUT_MS` defaults to 120000 ms. A timeout discards the
-protocol connection, terminates the compiler's process group and attempts
-bounded reaping. A later request can start a fresh compiler after reaping.
-Closing a Handle releases its loaded modules. At process shutdown the shared
-compiler gets a short EOF grace period before termination.
+## Device and kernel caches
 
-### Selecting a device
+Each Handle owns the loaded modules for one device context. Convenience
+overloads reuse one Handle per thread, backend and ordinal until thread exit.
+See [device selection](cpp-operators.md#explicit-and-convenience-calls).
 
-`flagcv::setDevice(backend, ordinal)` selects the Handle for convenience
-overloads on the calling thread. Each thread keeps one Handle and its loaded
-modules per backend and ordinal until thread exit. A failed selection
-preserves the thread's previous selection. Convenience calls require a
-successful selection first. Calls with an explicit Handle are independent.
+The module key includes the kernel, depth, channel count, 16-byte alignment,
+constexpr values and runtime parameter types. New extents and strides can
+reuse a module when their types and divisibility hints match. The runtime
+queries compiler identity once per backend per process. Restart after changing
+registered kernels, providers or compiler settings.
 
-Device selection preserves the calling thread's SDK device and context.
-Buffers and native streams must belong to a context compatible with the
-selected Handle. NVIDIA uses the device's primary context. Keep buffers and
-streams alive and complete queued work before the owning thread exits.
+Triton caches intermediate code. Compiled artifacts live under
+`$FLAGCV_CACHE_DIR/artifacts/<backend>/<hash>/`. Their hash reflects the
+target, compiler, options, signature and JIT dependencies. A new process can
+reuse files but loads its own modules.
 
-**Loaded modules.** Each Handle owns a cache in the context of its bound
-device. It matches the kernel name and operand/parameter signature, including
-depth, channels, 16-byte base alignment, constexpr values and runtime argument
-types. Runtime image sizes and strides can reuse a module when their types
-and any `add_hinted_param` divisibility classes match. The Runtime queries
-compiler identity once per backend per process. Restart the process after
-changing registered kernels, providers or compiler settings.
+[Resource lookup](../src/runtime/paths.cpp) checks the following locations in order.
 
-**Files.** Compiled binaries go to `$FLAGCV_CACHE_DIR/artifacts/<backend>/<hash>/`
-(default cache root `~/.cache/flagcv`), with a separate namespace per FlagCV
-backend and a directory keyed by Triton's compiled artifact hash.
-The hash reflects the target, compiler, options, signature and JIT dependencies.
-Triton's own cache (`~/.triton/cache`) holds intermediate IR. A new process starts a new compiler
-process and may reuse Triton artifacts. Each Handle still loads its own device
-modules and releases them before the context.
+| Resource | Override | Installed location | Fallback |
+| --- | --- | --- | --- |
+| Kernels, compiler and providers | `FLAGCV_DATA_DIR` | Data directory relative to libflagcv | Source tree |
+| Backend plugins | `FLAGCV_PLUGIN_DIR` | `flagcv/` beside libflagcv | Build tree |
 
-**Locations and overrides.** `FLAGCV_PYTHON` selects the interpreter for the
-compiler process (default `python3`). Kernels, the compiler and platform
-providers are found under `FLAGCV_DATA_DIR`, else the installed data directory
-relative to libflagcv, else the source tree it was built from. Plugins are found under
-`FLAGCV_PLUGIN_DIR`, else `flagcv/` next to libflagcv, else the build tree.
+See [runtime settings](../README.md#environment-variables) for defaults.
 
-## Prepared Imgproc
+## Operands and streams
 
-Prepared operations keep coefficients and intermediate buffers under caller
-ownership. Multistage operators submit ordered kernels to the supplied stream.
-`thresholdAuto` leaves its selected threshold in device scratch.
-The explicit `thresholdAutoHost` variant waits on the supplied stream and
-reads back through the optional backend extension.
+- `GpuMat` views caller-owned memory. `row_pitch` is in bytes.
+  `GpuMat::row_stride()` converts it to elements for lowering and kernels.
+- Masked kernels predicate stores so zero-mask pixels retain their exact bits.
+- Prepared Imgproc stages run in order on the supplied stream. The caller owns
+  coefficient tables and scratch. `thresholdAutoHost` waits for the stream and
+  reads back the threshold via the backend extension.
 
-## Units: pitch vs stride
-
-The public API takes `row_pitch` in **bytes**, because imaging hardware pads
-rows for DMA and that padding is independent of `width * channels *
-depth_size`. Kernel pointers are typed by pixel depth, so their arithmetic
-advances in **elements**.
-
-`GpuMat::row_stride()` is the single place that conversion happens. Everything
-below the public API — `ImageSpec::row_stride`, the params a `LoweredOp`
-carries, kernel arguments — is in elements.
-
-## Masks
-
-Where the mask is zero, the destination keeps its prior contents byte-identical. Kernels implement this by
-folding the mask into the store predicate, never with
-`tl.where(mask, result, 0)`. A masked call therefore requires an initialized
-`dst`.
-
-## Memory ownership
-
-`flagcv::GpuMat` views image buffers whose allocation and release are managed
-by the caller.
-Keep all buffers, the stream and the Handle alive until queued work completes.
-Use separate Handles for simultaneous calls from different host threads.
-See [C++ operator interfaces](cpp-operators.md) for overlap and operand rules.
+See [C++ operator interfaces](cpp-operators.md) for aliasing and lifetime rules.
 
 ## Plugin boundary
 
-Plugins use the ABI in `backends/backend.hpp` and may share internal helpers
-in `backends/common`. They receive operand layouts and params as plain data
-and do not include core internal headers.
+The [private plugin ABI](../backends/backend.hpp) passes plain operand layouts
+and parameters. Plugins bind contexts, load modules and launch kernels.
+The plugin reports the Triton backend and target, such as `cuda:90:32` or
+`hip:gfx936:64`. The platform provider defines tuning limits, artifact format
+and validation.
 
-Module-based drivers can share [driver helpers](../backends/common/driver_backend.hpp)
-for context binding, module loading and launch. AMD and Hygon share internal
-HIP driver helpers, but resolve SDKs independently and keep separate backend
-names, providers, registries and artifact paths.
+Module-based drivers share [driver helpers](../backends/common/driver_backend.hpp).
+AMD and Hygon share HIP driver code but resolve their SDKs independently
+and use distinct providers, registries and artifact paths.
 
-The plugin also reports the compile target (`cuda:90:32`, `hip:gfx936:64`,
-...) and the Triton backend name, which is what lets the compiler process
-build for a device it never touches. Each platform provider defines its artifact format, Triton backend name,
-element-block limits and artifact validation.
+## Evaluation layout
 
-The [platform inventory](operators.md#hardware-support) distinguishes plugin
-availability, offline ABI checks and device evidence. See the [backend source](../backends)
-for the actual SDK and provider definitions.
+The production library and compiler do not import the evaluation packages.
+Run the Python entry points from the checkout with `python -m pytest`.
 
-The runtime and provider split follows the FlagDNN approach. Python operator
-evaluation retains the case, candidate and JSON interfaces used by FlagGems.
-[FlagDNN](https://github.com/flagos-ai/FlagDNN) ·
-[FlagGems](https://github.com/flagos-ai/FlagGems)
+| Responsibility | Location |
+| --- | --- |
+| CPU oracles and shared numerical policy | [OpenCV](../reference/opencv), [tolerance.json](../reference/tolerance.json) |
+| Native performance comparators | [OpenCV CUDA](../baseline/opencv), [ATen HIP](../baseline/aten) |
+| Case identities, fixtures and input builders | [workloads](../workloads) |
+| Device correctness and shared execution | [Python](../tests/python), [C++](../tests/cpp) |
+| Host contract tests | [tests/python/host](../tests/python/host) |
+| Timing, comparison and report validation | [protocol](../benchmark/protocol.py), [results](../benchmark/result.py), [report](../benchmark/report.py) |
+| Benchmark entry points | [Python](../benchmark/python), [C++](../benchmark/cpp), [Prepared Imgproc](../benchmark/imgproc_live.py) |
+
+Optest uses the recipes in `baseline/`, the node IDs and paths from
+`--collect-marks`, and the stable workload IDs from `--list-cases`.
+Paths embedded in legacy IDs remain part of the identifier.
+
+[Prepared Imgproc](../tests/python/common/installed_imgproc.py) uses one runner
+for [build trees and installations](testing.md#run-without-installing-flagcv).
+It verifies library and device identity before executing either language path.

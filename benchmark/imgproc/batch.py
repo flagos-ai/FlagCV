@@ -1,6 +1,8 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
+"""Verify and benchmark 8U resizeBatch kernels."""
+
 import argparse
 import ctypes as c
 import json
@@ -14,7 +16,7 @@ import numpy as np
 import torch
 from flagcv_codegen.triton_build import load_jit_function
 
-from helpers.benchmark_protocol import PROFILES
+from benchmark.protocol import PROFILES
 
 run = Path(__file__).resolve().parent
 lib = c.CDLL(os.environ["FLAGCV_IMGP_FIRST_BRIDGE"])
@@ -30,7 +32,7 @@ lib.describe_batch.restype = c.c_char_p
 lib.release.argtypes = [P]
 lib.last_message.restype = c.c_char_p
 kernel = lru_cache(maxsize=None)(load_jit_function)
-parser = argparse.ArgumentParser(description="Time installed 8U resizeBatch kernels")
+parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--matrix", type=Path, required=True)
 parser.add_argument("--profile", choices=PROFILES, default="default")
 args = parser.parse_args()

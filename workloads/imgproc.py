@@ -1,7 +1,7 @@
 # Copyright 2026 FlagOS Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Select representative installed Imgproc workloads for operator evaluation."""
+"""Select Prepared Imgproc workloads for correctness and benchmarking."""
 
 import json
 from functools import lru_cache
@@ -22,6 +22,21 @@ def _manifest():
     return json.loads(_MANIFEST.read_text())
 
 
+# OpenCV 5 encodes the channel count above the five depth bits.
+DEPTHS = ("uint8", "int8", "uint16", "int16", "int32", "float32", "float64", "float16")
+
+
+def input_dtype(data):
+    """Return the input dtype of an Imgproc fixture, including batch resize."""
+    if isinstance(data, str):
+        return DEPTHS[int(data.split("-")[3]) % 32]
+    if "configuration" in data:
+        return data["configuration"][0]
+    if "count" in data:
+        return "uint8"
+    return {"8U": "uint8", "16U": "uint16", "32F": "float32"}[data["depth"]]
+
+
 def operator_for(case):
     family, data = case["family"], case["data"]
     if family == "first":
@@ -33,11 +48,56 @@ def operator_for(case):
     return _FILTERS[data.split("-", 1)[0]]
 
 
-def benchmark_cases(operator):
+def timing_map(rows):
+    """Choose representatives only within the selected single-image workloads."""
+    mapping, groups = {}, {}
+    for row in rows:
+        name = row["id"]
+        mapping[name] = name
+        if row["family"] != "first" or "legacy_ids" in row:
+            continue
+        data = row["data"].copy()
+        for field in ("id", "cpp_id", "operator"):
+            data.pop(field, None)
+        # warpAffine lowers INTER_AREA to INTER_LINEAR. Resize does not.
+        area = data["op"] == "warp" and data["mode"] == 3
+        if area:
+            data["mode"] = 1
+        key = json.dumps(data, sort_keys=True)
+        groups.setdefault(key, []).append((area, row.get("subset") != "core", name))
+    for group in groups.values():
+        representative = min(group)[-1]
+        for _, _, name in group:
+            mapping[name] = representative
+    return mapping
+
+
+def core_cases(manifest=None, *, timing=False):
+    """Keep every Core API case for correctness and one vote per workload."""
+    rows = (_manifest() if manifest is None else manifest)["cases"]
+    rows = [r for r in rows if r["family"] == "first" and r.get("subset") == "core"]
+    return _representatives(rows) if timing else rows
+
+
+def _representatives(rows):
+    mapping = timing_map(rows)
+    return [row for row in rows if mapping[row["id"]] == row["id"]]
+
+
+def benchmark_cases(operator, suite=None, *, selected=None, timing=True, level=None):
+    """List all matching IDs or just their distinct timing representatives."""
+    rows = core_cases() if suite else _manifest()["cases"]
+    rows = [
+        row for row in rows if operator_for(row) == operator
+        and (selected is None or row["id"] in selected)
+        and (selected or level != "core" or row.get("subset") == "core")
+    ]
     return [
-        {"case_id": case["id"], "config": {"op_name": operator, "fixture": case["data"]}}
-        for case in _manifest()["cases"]
-        if operator_for(case) == operator
+        {
+            "case_id": case["id"],
+            "config": {"op_name": operator, "fixture": case["data"]},
+        }
+        for case in (_representatives(rows) if timing else rows)
     ]
 
 

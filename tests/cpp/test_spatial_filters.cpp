@@ -16,7 +16,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "cuda_image.hpp"
+#include "common/cuda_image.hpp"
 
 namespace {
 using flagcv::Border;

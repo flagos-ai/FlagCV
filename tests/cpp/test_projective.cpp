@@ -8,7 +8,7 @@
 #include <iostream>
 #include <limits>
 
-#include "projective_helpers.hpp"
+#include "common/projective_helpers.hpp"
 
 namespace {
 using namespace flagcv_test::projective;

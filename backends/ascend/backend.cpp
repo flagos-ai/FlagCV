@@ -9,25 +9,11 @@
 #include <string>
 #include <vector>
 
-/*
- * Ascend plugin.
- *
- * Ascend does not load modules the CUDA way: the compiled binary is
- * registered with the runtime (rtDevBinaryRegister), a stub is registered for
- * the kernel entry point (rtFunctionRegister), and launches go through
- * rtKernelLaunch with a *packed* argument buffer rather than an array of
- * argument pointers. So this plugin implements the table itself instead of
- * using backends/common/driver_backend.hpp.
- *
- * The packed layout follows libtriton_jit's Ascend backend: three 8-byte
- * system arguments first (ffts address, block-lock pointer, workspace
- * address), then the user arguments at their natural alignment, then the
- * launch grid as three int32 values. This preview also expects no trailing
- * scratch arguments. Verify the ABI on the target CANN/FlagTree build before
- * enabling the backend.
- *
- * Includes no core internal header.
- */
+// CANN registers a binary and a kernel stub. rtKernelLaunch takes a packed
+// buffer with three 8-byte system arguments (FFTS, block lock, workspace),
+// naturally aligned user arguments and three int32 grid dimensions.
+// Verify this layout and the absence of trailing scratch arguments against
+// the target CANN and FlagTree versions before enabling the backend.
 
 namespace {
 

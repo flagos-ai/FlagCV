@@ -5,7 +5,11 @@
 
 from types import SimpleNamespace
 
-from __recipe import recipe
+if __package__:
+    from .__recipe import recipe
+else:
+    from __recipe import recipe
+
 from workloads.extended import make_inputs
 
 _recipe = recipe(SimpleNamespace(OP_NAME="inRange", make_inputs=make_inputs))

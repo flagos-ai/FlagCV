@@ -3,7 +3,6 @@
 
 """Launch plans for the shared kernel families."""
 
-# Element sizes the kernels can be instantiated at.
 DEPTH_SIZE = {
     "8U": 1,
     "8S": 1,
@@ -31,13 +30,7 @@ def _grid_width(request):
 
 
 def plan_flip(request, facts):
-    """Tile for flip: BLOCK_X channel values per program along a row.
-
-    Each program moves BLOCK_Y x BLOCK_X values. Block sizes follow the
-    vendor's element-block ceiling from FlagGems (`facts["tile"]`) divided by
-    the element size, so wide elements do not blow past it, and are capped at
-    a power of two for the vectorised axis.
-    """
+    """Scale the power-of-two row tile by element size within provider limits."""
     size = DEPTH_SIZE[request["images"][0]["depth"]]
     block_x = _power_of_two_at_most(max(facts["tile"] // size, 64))
     block_y = 4

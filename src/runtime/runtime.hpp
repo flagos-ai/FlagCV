@@ -16,15 +16,8 @@ namespace detail {
 Handle& currentHandle();
 }  // namespace detail
 
-/*
- * The single execution path every operator entry point funnels into.
- *
- * Resolves the kernel, compiles on a cache miss, launches on `stream`. Does
- * not synchronize.
- *
- * Lowering happens in the entry point, not here, so invalid operands are
- * rejected on every call rather than only on a cache miss.
- */
+// The caller validates operands even on cache hits. Launch enqueues work
+// on the supplied stream without synchronizing.
 void launch(Handle& handle, LoweredOp op, Stream stream);
 
 // Optional synchronized readback. Preflight the capability before enqueuing.
@@ -36,15 +29,8 @@ void launch_pointwise(Handle& handle, const GpuMat& src1, const GpuMat& src2,
                       const GpuMat& dst, const GpuMat* mask,
                       PointwiseMode mode, Stream stream, double scale = 1.0);
 
-/*
- * Resolves an operation to a kernel source and entry function.
- *
- * Looks in backends/<backend>/kernels/registry.json first, then
- * kernels/registry.json. The platform tier is EXCLUSIVE: once an operation is
- * registered there, a failure is reported rather than silently retried
- * against the common kernel, so any layout constraint a platform kernel needs
- * must be checked by that platform's dispatch layer before compilation.
- */
+// Platform registrations take precedence. Their dispatch layer must check
+// layout constraints because failures never fall back to the common kernel.
 struct ResolvedKernel {
   std::string source;
   std::string function;

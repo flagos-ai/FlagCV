@@ -103,8 +103,7 @@ struct HipApi {
   }
 
   static int shared_optin_limit(Device device) {
-    // Use the portable limit common to ROCm and DTK. The currently shipped
-    // image kernels do not need a larger vendor-specific opt-in allocation.
+    // ROCm and DTK both expose the per-block limit.
     int limit = 0;
     if (attribute(&limit, hipDeviceAttributeMaxSharedMemoryPerBlock, device) != hipSuccess)
       return 0;
