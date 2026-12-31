@@ -311,13 +311,15 @@ def test_default_preflight_runs_candidate_without_timing(suite):
         suite,
         """
 import sys
+from types import SimpleNamespace
 from benchmark.python import runner
-from tests.python.common import candidate
 
 @pytest.fixture(autouse=True)
 def fake_kernel(monkeypatch):
     monkeypatch.setattr(sys.modules[__name__], "make_inputs", lambda *a: (1,))
-    monkeypatch.setattr(candidate, "candidate_for", lambda *a: lambda x: x + 1)
+    # The real candidate imports Triton, which is optional on CPU hosts.
+    candidate = SimpleNamespace(candidate_for=lambda *a: lambda x: x + 1)
+    monkeypatch.setitem(sys.modules, "tests.python.common.candidate", candidate)
     def validate(op, call, args, *unused):
         assert call.source == "builtin" and call(*args) == 2
     monkeypatch.setattr(runner, "_validate_outputs", validate)
